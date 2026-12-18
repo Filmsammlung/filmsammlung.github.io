@@ -1,45 +1,77 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="de-CH">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="robots" content="noindex, nofollow" />
-  <title>Filmsammlung Invite</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 460px; margin: 48px auto; padding: 0 16px; }
-    .code { font-family: monospace; font-size: 1.25rem; padding: 10px 14px; background: #f2f2f2; border-radius: 8px; display: inline-block; margin: 12px 0; }
-    button, a.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; text-decoration: none; border: 1px solid #222; margin-right: 8px; cursor: pointer; }
-    a.btn { background: #111; color: #fff; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Filmsammlung</title>
+    <link rel="stylesheet" href="/assets/site.css">
+    <script src="/assets/site.js" defer></script>
 </head>
-<body>
-  <h1>Group Invite</h1>
-  <p>Invite code:</p>
-  <div id="code" class="code">Checking...</div>
-  <div>
-    <a id="openApp" class="btn" href="filmsammlung://join">Open in App</a>
-    <button id="copyBtn" type="button">Copy code</button>
-  </div>
-  <script>
-    const params = new URLSearchParams(location.search);
-    const parts = location.pathname.split("/").filter(Boolean);
-    const idx = parts.indexOf("invite");
-    const fromPath = idx >= 0 && parts[idx + 1] ? parts[idx + 1] : "";
-    const raw = (params.get("code") || params.get("invite") || fromPath || "").trim();
-    const code = raw.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+<body data-page="invite">
+    <main class="page-wrap">
+        <section class="card" id="invite-view" style="display:none;">
+            <h1>Gruppen-Einladung</h1>
+            <p class="lead">Öffne diesen Einladungscode direkt in der Filmsammlung-App oder kopiere ihn.</p>
+            <div>
+                <div class="status-label">Erkannter Einladungscode</div>
+                <div id="code-box" class="invite-code-box">Prüfe …</div>
+            </div>
+            <div class="btn-row">
+                <a id="open-app-btn" class="btn btn-primary" href="filmsammlung://join">In der App öffnen</a>
+                <button type="button" id="copy-code-btn" class="btn btn-secondary">Code kopieren</button>
+            </div>
+            <div id="invite-status" class="status" role="status" aria-live="polite"></div>
+            <nav class="nav-links" aria-label="Weiterführende Links">
+                <a href="/">Zur Übersicht</a>
+                <a href="/privacy/">Datenschutzerklärung</a>
+                <a href="/delete-account/">Konto löschen</a>
+            </nav>
+        </section>
 
-    const codeEl = document.getElementById("code");
-    const openEl = document.getElementById("openApp");
-    const copyBtn = document.getElementById("copyBtn");
+        <section class="card" id="notfound-view" style="display:none;">
+            <h1>Seite nicht gefunden</h1>
+            <p class="lead">Diese Adresse existiert auf <code>filmsammlung.github.io</code> nicht. Nutze das Menü oben links <strong>☰</strong> oder wähle einen der Bereiche unten.</p>
+            <div class="btn-row">
+                <a class="btn btn-primary" href="/">Zur Übersicht</a>
+                <a class="btn btn-secondary" href="/invite/">Einladung öffnen</a>
+                <a class="btn btn-secondary" href="/delete-account/">Konto löschen</a>
+                <a class="btn btn-secondary" href="/privacy/">Datenschutz</a>
+            </div>
+        </section>
+    </main>
 
-    if (code) {
-      codeEl.textContent = code;
-      openEl.href = "filmsammlung://join?code=" + encodeURIComponent(code);
-      copyBtn.onclick = () => navigator.clipboard?.writeText(code);
-    } else {
-      codeEl.textContent = "Missing or invalid code";
-      copyBtn.disabled = true;
-    }
-  </script>
+    <script>
+        document.addEventListener('DOMContentLoaded', () => {
+            const code = window.FSite.getInviteCodeFromLocation();
+            const isInvitePath = window.location.pathname.toLowerCase().includes('/invite');
+
+            if (code || isInvitePath) {
+                document.title = 'Gruppen-Einladung – Filmsammlung';
+                document.getElementById('invite-view').style.display = 'block';
+                const box = document.getElementById('code-box');
+                const openBtn = document.getElementById('open-app-btn');
+                const copyBtn = document.getElementById('copy-code-btn');
+                const status = document.getElementById('invite-status');
+
+                if (code) {
+                    box.textContent = code;
+                    openBtn.href = 'filmsammlung://join?code=' + encodeURIComponent(code);
+                    copyBtn.addEventListener('click', async () => {
+                        const ok = await window.FSite.copyText(code);
+                        status.textContent = ok ? '✓ Code kopiert: ' + code : 'Kopieren fehlgeschlagen – bitte manuell markieren.';
+                        status.className = 'status ' + (ok ? 'ok' : 'err');
+                    });
+                } else {
+                    box.textContent = 'Fehlender oder ungültiger Code';
+                    copyBtn.disabled = true;
+                }
+            } else {
+                document.body.setAttribute('data-page', '');
+                document.title = 'Seite nicht gefunden – Filmsammlung';
+                document.getElementById('notfound-view').style.display = 'block';
+            }
+        });
+    </script>
 </body>
 </html>
