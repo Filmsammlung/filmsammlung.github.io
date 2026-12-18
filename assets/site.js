@@ -1,6 +1,6 @@
 (function () {
     const WORKER_ORIGIN = 'https://filmsammlung-db.luca-mathias.workers.dev';
-    const CONTACT_EMAIL = 'lucamathias44@gmail.com';
+    const CONTACT_EMAIL = 'filmsammlung@bluewin.ch';
     const PACKAGE_NAME = 'com.filmsammlung.chvklm';
 
     const ICONS = {
