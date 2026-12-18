@@ -1,45 +1,102 @@
-<!doctype html>
-<html lang="en">
+<!DOCTYPE html>
+<html lang="de-CH">
 <head>
-  <meta charset="utf-8" />
-  <meta name="viewport" content="width=device-width, initial-scale=1" />
-  <meta name="robots" content="noindex, nofollow" />
-  <title>Filmsammlung Invite</title>
-  <style>
-    body { font-family: system-ui, sans-serif; max-width: 460px; margin: 48px auto; padding: 0 16px; }
-    .code { font-family: monospace; font-size: 1.25rem; padding: 10px 14px; background: #f2f2f2; border-radius: 8px; display: inline-block; margin: 12px 0; }
-    button, a.btn { display: inline-block; padding: 10px 16px; border-radius: 8px; text-decoration: none; border: 1px solid #222; margin-right: 8px; cursor: pointer; }
-    a.btn { background: #111; color: #fff; }
-  </style>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <meta name="robots" content="noindex, nofollow">
+    <title>Gruppen-Einladung – Filmsammlung</title>
+    <link rel="stylesheet" href="/assets/site.css">
+    <script src="/assets/site.js" defer></script>
 </head>
-<body>
-  <h1>Group Invite</h1>
-  <p>Invite code:</p>
-  <div id="code" class="code">Checking...</div>
-  <div>
-    <a id="openApp" class="btn" href="filmsammlung://join">Open in App</a>
-    <button id="copyBtn" type="button">Copy code</button>
-  </div>
-  <script>
-    const params = new URLSearchParams(location.search);
-    const parts = location.pathname.split("/").filter(Boolean);
-    const idx = parts.indexOf("invite");
-    const fromPath = idx >= 0 && parts[idx + 1] ? parts[idx + 1] : "";
-    const raw = (params.get("code") || params.get("invite") || fromPath || "").trim();
-    const code = raw.replace(/[^A-Za-z0-9_-]/g, "").slice(0, 64);
+<body data-page="invite">
+    <main class="page-wrap">
+        <section class="card">
+            <h1>Gruppen-Einladung</h1>
+            <p class="lead">Öffne den Einladungscode direkt in der Filmsammlung-App oder kopiere ihn, um ihn manuell unter <strong>Gruppen &amp; Cloud-Sync</strong> einzufügen.</p>
 
-    const codeEl = document.getElementById("code");
-    const openEl = document.getElementById("openApp");
-    const copyBtn = document.getElementById("copyBtn");
+            <div>
+                <div class="status-label">Erkannter Einladungscode</div>
+                <div id="code-box" class="invite-code-box">Prüfe …</div>
+            </div>
 
-    if (code) {
-      codeEl.textContent = code;
-      openEl.href = "filmsammlung://join?code=" + encodeURIComponent(code);
-      copyBtn.onclick = () => navigator.clipboard?.writeText(code);
-    } else {
-      codeEl.textContent = "Missing or invalid code";
-      copyBtn.disabled = true;
-    }
-  </script>
+            <div class="btn-row">
+                <a id="open-app-btn" class="btn btn-primary" href="filmsammlung://join">In der App öffnen</a>
+                <button type="button" id="copy-code-btn" class="btn btn-secondary">Code kopieren</button>
+            </div>
+            <div id="invite-status" class="status" role="status" aria-live="polite"></div>
+
+            <div class="form-card" style="margin-top:24px;">
+                <form id="manual-invite-form">
+                    <label for="manual-code-input">Anderen Einladungscode oder Link eingeben</label>
+                    <div class="input-inline">
+                        <input type="text" id="manual-code-input" placeholder="z.B. AB12CD34 oder vollständiger Link" autocomplete="off">
+                        <button type="submit" class="btn btn-secondary">Übernehmen</button>
+                    </div>
+                </form>
+            </div>
+
+            <nav class="nav-links" aria-label="Weiterführende Links">
+                <a href="/">Zur Übersicht</a>
+                <a href="/privacy/">Datenschutzerklärung</a>
+                <a href="/delete-account/">Konto löschen</a>
+            </nav>
+        </section>
+    </main>
+
+    <script>
+        function applyCode(rawCode) {
+            const code = window.FSite.parseInviteCode(rawCode);
+            const box = document.getElementById('code-box');
+            const openBtn = document.getElementById('open-app-btn');
+            const copyBtn = document.getElementById('copy-code-btn');
+            const status = document.getElementById('invite-status');
+
+            status.textContent = '';
+            status.className = 'status';
+
+            if (code) {
+                box.textContent = code;
+                openBtn.href = 'filmsammlung://join?code=' + encodeURIComponent(code);
+                openBtn.removeAttribute('aria-disabled');
+                copyBtn.disabled = false;
+                copyBtn.dataset.code = code;
+            } else {
+                box.textContent = 'Kein Code erkannt';
+                openBtn.href = 'filmsammlung://join';
+                copyBtn.disabled = true;
+                copyBtn.dataset.code = '';
+            }
+        }
+
+        document.addEventListener('DOMContentLoaded', () => {
+            const initialCode = window.FSite.getInviteCodeFromLocation();
+            applyCode(initialCode);
+
+            document.getElementById('copy-code-btn').addEventListener('click', async (event) => {
+                const code = event.currentTarget.dataset.code || '';
+                const status = document.getElementById('invite-status');
+                const ok = await window.FSite.copyText(code);
+                status.textContent = ok ? '✓ Code kopiert: ' + code : 'Kopieren fehlgeschlagen – bitte manuell markieren.';
+                status.className = 'status ' + (ok ? 'ok' : 'err');
+            });
+
+            document.getElementById('manual-invite-form').addEventListener('submit', (event) => {
+                event.preventDefault();
+                const value = document.getElementById('manual-code-input').value;
+                const code = window.FSite.parseInviteCode(value);
+                const status = document.getElementById('invite-status');
+                if (!code) {
+                    status.textContent = 'Bitte gib einen gültigen Code (Buchstaben, Zahlen, - oder _) ein.';
+                    status.className = 'status err';
+                    return;
+                }
+                applyCode(code);
+                const nextUrl = '/invite/?code=' + encodeURIComponent(code);
+                window.history.replaceState(null, '', nextUrl);
+                status.textContent = '✓ Einladungscode aktualisiert.';
+                status.className = 'status ok';
+            });
+        });
+    </script>
 </body>
 </html>
