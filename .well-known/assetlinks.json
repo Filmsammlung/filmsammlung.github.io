@@ -3,9 +3,9 @@
     "relation": ["delegate_permission/common.handle_all_urls"],
     "target": {
       "namespace": "android_app",
-      "package_name": "YOUR_PACKAGE_NAME",
+      "package_name": "com.aistudio.filmsammlung.chvklm",
       "sha256_cert_fingerprints": [
-        "YOUR_PLAY_APP_SIGNING_SHA256_FINGERPRINT"
+        "48:65:9A:CB:CF:B6:52:C2:8A:01:35:4A:DF:EA:43:B7:F8:4B:F0:58:A5:32:A2:1C:B1:32:81:6A:35:BC:E1:AF"
       ]
     }
   }
