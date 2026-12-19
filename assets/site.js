@@ -333,7 +333,6 @@
                 '<span class="brand-mark">' + ICONS.film + '</span>' +
                 '<span>Filmsammlung</span>' +
             '</a>' +
-            '<span class="topbar-spacer"></span>' +
             '<span class="topbar-pill">' + PACKAGE_NAME + '</span>' +
             buildLangToggleMarkup(true);
 
