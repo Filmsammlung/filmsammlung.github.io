@@ -1,24 +1,49 @@
-# Filmsammlung — Web App & GitHub Pages
+# Filmsammlung — Website & Dual-PWA Repository
 
-[![GitHub Pages](https://github.com/Filmsammlung/filmsammlung.github.io/actions/workflows/pages.yml/badge.svg)](https://filmsammlung.github.io)
+[![Deploy GitHub Pages](https://img.shields.io/badge/GitHub%20Pages-filmsammlung.github.io-blue)](https://filmsammlung.github.io)
 [![License: MIT](https://img.shields.io/badge/License-MIT-blue.svg)](LICENSE)
 
-This repository powers **Filmsammlung** on GitHub Pages (`https://filmsammlung.github.io`). It hosts the web application version of Filmsammlung, group invite landing pages, privacy policies, account deletion self-service tools, and digital asset links for Android App Links.
+This repository publishes **Filmsammlung** to `https://filmsammlung.github.io` from the `main` branch (`/.nojekyll` enabled). Content is staged from [`KronkDeHonk/Filmsammlung`](https://github.com/KronkDeHonk/Filmsammlung) (`github-pages/` + `/app/`).
 
 ---
 
-## What's Included
+## Published Routes
 
-- **`/app/`** — The fully functional web version of Filmsammlung (`https://filmsammlung.github.io/app/`), featuring Cloud Sync, TMDB integration, Excel imports/exports, and offline support via Service Workers.
-- **`/manual/`** — Interactive, searchable bilingual (`de-CH` / `en`) user manual with vector diagrams, FAQ filters, and direct PDF download.
-- **`/invite/`** — Group invite landing pages that handle incoming invite links (`https://filmsammlung.github.io/invite/...`), letting users join groups instantly in the web app or via Android app deep links (`filmsammlung://join`).
-- **`/privacy/`** — Bilingual (`de-CH` / `en`) GDPR-compliant privacy policy detailing AES-GCM encryption and data handling.
-- **`/delete-account/`** — Self-service portal to permanently remove cloud accounts and stored data.
-- **`/.well-known/assetlinks.json`** — Digital Asset Links configuration verifying ownership for Android App Links (`com.filmsammlung.chvklm`).
-- **`/.nojekyll`** — Disables Jekyll processing for clean static file hosting.
+| Route | Purpose |
+| :--- | :--- |
+| **`/`** | Landing portal overview, quick invite lookup, and live Cloudflare Worker/D1 status (`/#status`). |
+| **`/app/`** | Standalone PWA (`scope: /app/`) — full collection manager, offline `zxing_reader.wasm` barcode fallback, TMDB & DoesTheDogDie triggers (`de-CH` using `ss` / `en`), trailer embeds, and exports. |
+| **`/portal/`** | Standalone Portal PWA (`scope: /portal/`) — quick navigation hub across docs, invites, shared lists, and privacy tools. |
+| **`/manual/`** | Interactive bilingual (`de-CH` / `en`) user manual with vector diagrams and searchable DE+EN / DE / EN PDF downloads. |
+| **`/invite/`** | Group invite landing page with offline SVG QR code generation and `filmsammlung://invite` / Android App Links handoff. |
+| **`/share/`** | Public read-only view for shared movie lists with categorized trigger chips. |
+| **`/delete-account/`** | Self-service account and cloud data deletion portal. |
+| **`/privacy/`** | Bilingual (`de-CH` / `en`) privacy policy detailing AES-GCM encryption and data handling. |
+| **`/.well-known/assetlinks.json`** | Android Digital Asset Links verification for `com.filmsammlung.chvklm`. |
+
+Root `manifest.webmanifest`, `portal-manifest.webmanifest`, `sw.js`, and `portal-sw.js` are forbidden so `/app/` and `/portal/` Service Worker scopes remain strictly isolated.
 
 ---
 
-## Hosting & Deployment
+## Local Verification (`verify-pages-parity.sh`)
 
-This site is automatically deployed via **GitHub Pages** from the `main` branch. Any changes pushed here go live instantly at `https://filmsammlung.github.io`.
+Run the read-only parity and hygiene script included under `.github/scripts/` before committing manual changes:
+
+```bash
+bash .github/scripts/verify-pages-parity.sh .
+```
+
+The script checks:
+1. Absence of root scope-hijack files (`manifest.webmanifest`, `portal-manifest.webmanifest`, `sw.js`, `portal-sw.js`).
+2. `app/js/vendor/zxing_reader.wasm` integrity (`958,792` bytes, SHA-256 `98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1`) without modifying or deleting it.
+3. Strict Swiss German (`de-CH`, `ss` instead of Eszett) orthography across web and manual text assets.
+4. JavaScript syntax (`node --check`) on Service Workers and core web scripts.
+
+---
+
+## Sync & Pull Request Rules (Forward & Reverse Sync)
+
+- **Forward Sync (`KronkDeHonk/Filmsammlung` → here):** Driven by `sync-pages.yml` (`[skip-reverse-sync]` commit tag). Updates static site files, `/portal/`, `/app/`, `.github/scripts/`, and `README.md` while preserving `.github/workflows/` on this repository.
+- **Reverse Sync (here → `KronkDeHonk/Filmsammlung`):** Driven by `.github/workflows/reverse-sync-to-source.yml` using `SOURCE_REPO_TOKEN`.
+  - Non-bot commits on `main` (without `[skip-reverse-sync]`) are checked for WASM integrity and `de-CH` hygiene, then proposed via a `sync/pages-<sha>` branch + Pull Request into `KronkDeHonk/Filmsammlung` (`github-pages/`, `docs/manual/assets/`, root web files, and `app/src/main/assets/` mirrors).
+  - Never force-pushes `KronkDeHonk/Filmsammlung` `main`, never alters `zxing_reader.wasm`, and leaves `.github/workflows/` untouched across syncs (`reverse-sync-to-source.yml` and `e2e-pwa-pages.yml` live directly at this repository's root `.github/workflows/`).
