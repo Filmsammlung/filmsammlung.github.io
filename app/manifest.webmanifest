@@ -2,7 +2,7 @@
   "id": "/app/",
   "name": "Filmsammlung",
   "short_name": "Filmsammlung",
-  "description": "Filme und TV-Serien verwalten, FSK-Freigaben und Triggerwarnungen pruefen, filtern, drucken und lokal sichern.",
+  "description": "Filme und TV-Serien verwalten, FSK-Freigaben und Triggerwarnungen prüfen, filtern, drucken und lokal sichern.",
   "lang": "de-CH",
   "start_url": "/app/",
   "scope": "/app/",
@@ -15,6 +15,7 @@
   "launch_handler": {
     "client_mode": "auto"
   },
+  "handle_links": "preferred",
   "icons": [
     {
       "src": "/app/icons/icon-192.png",
