@@ -276,6 +276,11 @@ async function getTvDetailsFromTmdb(tvId) {
             ? runtimes[0]
             : (Number.isFinite(lastEpRuntime) && lastEpRuntime > 0 ? lastEpRuntime : null);
 
+        const rawSeasons = parseInt(details.number_of_seasons, 10);
+        const totalSeasons = Number.isFinite(rawSeasons) && rawSeasons > 0
+            ? Math.min(200, rawSeasons)
+            : null;
+
         return {
             id: details.id,
             mediaType: 'tv',
@@ -285,6 +290,7 @@ async function getTvDetailsFromTmdb(tvId) {
             genres: (details.genres || []).map(g => toSwissGerman(g.name)),
             director: [...new Set(directorList)].join(', '),
             runtime,
+            totalSeasons,
             voteAverage: details.vote_average || 0,
             imdbId: (details.external_ids && details.external_ids.imdb_id) || null,
             collectionId: null,

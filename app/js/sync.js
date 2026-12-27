@@ -1540,6 +1540,7 @@ async function leaveGroupSelf(groupId, name) {
 
 function isMovieFieldEmpty(field, val) {
     if (val === undefined || val === null) return true;
+    if (field === 'ownedSeasons' && Array.isArray(val)) return false;
     if (field === 'fsk') return val === '' || val === 'unknown';
     if (typeof val === 'string') return val.trim() === '';
     if (Array.isArray(val)) return val.length === 0;

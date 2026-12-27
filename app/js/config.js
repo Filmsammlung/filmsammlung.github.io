@@ -104,6 +104,9 @@ const EXPORT_COLUMNS = [
     { key: 'triggersChecked', label: 'Trigger-Prüfstatus', width: 16 },
     { key: 'dtddLink', label: 'DoesTheDogDie-Link', width: 45 },
     { key: 'tmdbLink', label: 'TMDB-Link', width: 42 },
+    { key: 'totalSeasons', label: 'Staffeln gesamt', width: 16 },
+    { key: 'ownedSeasons', label: 'Vorhandene Staffeln', width: 22 },
+    { key: 'missingSeasons', label: 'Fehlende Staffeln', width: 22 },
     { key: 'source', label: 'Datenquelle', width: 15 }
 ];
 const DEFAULT_EXPORT_COLUMNS = ['title', 'originalTitle', 'year', 'fsk', 'genres', 'director', 'runtime', 'shelf', 'series', 'triggers', 'triggersChecked'];
@@ -192,6 +195,146 @@ function parseTmdbUrl(rawUrl) {
     };
 }
 
+const TV_SEASONS_MAX = 200;
+
+function normalizePositiveSeasonInt(rawVal) {
+    if (rawVal === undefined || rawVal === null || rawVal === '') return null;
+    if (typeof rawVal === 'boolean') return null;
+    const str = String(rawVal).trim();
+    if (!/^\d+$/.test(str)) return null;
+    const num = parseInt(str, 10);
+    if (!Number.isFinite(num) || num < 1 || num > TV_SEASONS_MAX) return null;
+    return num;
+}
+
+// Parst Staffel-Listen wie [1, 3], "S1, S2, S4" oder "1-3, 5".
+// Gibt null zurück, wenn der Wert nicht gesetzt/leer ist (Legacy-Migration),
+// und [] nur bei einem explizit leeren Array.
+function parseSeasonInputList(rawVal) {
+    if (rawVal === undefined || rawVal === null) return null;
+    const nums = new Set();
+
+    const addNum = (n) => {
+        const clean = normalizePositiveSeasonInt(n);
+        if (clean !== null) nums.add(clean);
+    };
+
+    if (Array.isArray(rawVal)) {
+        for (const item of rawVal) {
+            if (typeof item === 'number') {
+                if (Number.isInteger(item) && item >= 1 && item <= TV_SEASONS_MAX) nums.add(item);
+            } else {
+                const parsed = parseSeasonInputList(String(item ?? ''));
+                if (parsed) parsed.forEach(n => nums.add(n));
+            }
+        }
+        return [...nums].sort((a, b) => a - b);
+    }
+
+    const str = String(rawVal).trim();
+    if (!str || str === '-' || str === '–') return null;
+
+    const tokens = str.split(/[,;/|]+/).map(t => t.trim()).filter(Boolean);
+    for (const token of tokens) {
+        const cleaned = token.replace(/^(?:staffel|season|s)\s*/i, '').trim();
+        const rangeMatch = cleaned.match(/^(\d+)\s*[-–]\s*(?:(?:staffel|season|s)\s*)?(\d+)$/i);
+        if (rangeMatch) {
+            const start = normalizePositiveSeasonInt(rangeMatch[1]);
+            const end = normalizePositiveSeasonInt(rangeMatch[2]);
+            if (start !== null && end !== null) {
+                const lo = Math.min(start, end);
+                const hi = Math.max(start, end);
+                for (let n = lo; n <= hi; n++) nums.add(n);
+            }
+            continue;
+        }
+        addNum(cleaned);
+    }
+
+    return nums.size > 0 ? [...nums].sort((a, b) => a - b) : null;
+}
+
+function normalizeTvSeasonData(movie) {
+    if (!movie || typeof movie !== 'object') return movie;
+    const mediaType = normalizeMediaType(movie.mediaType);
+    const rawTotal = movie.totalSeasons !== undefined && movie.totalSeasons !== null && movie.totalSeasons !== ''
+        ? movie.totalSeasons
+        : movie.seasonsTotal;
+    const hasLegacyAlias = Object.prototype.hasOwnProperty.call(movie, 'seasonsTotal');
+
+    if (mediaType !== 'tv') {
+        if (hasLegacyAlias) delete movie.seasonsTotal;
+        return movie;
+    }
+
+    const total = normalizePositiveSeasonInt(rawTotal);
+    if (total !== null) {
+        movie.totalSeasons = total;
+    } else if (Object.prototype.hasOwnProperty.call(movie, 'totalSeasons') || hasLegacyAlias) {
+        movie.totalSeasons = null;
+    }
+    if (hasLegacyAlias) delete movie.seasonsTotal;
+
+    if (Object.prototype.hasOwnProperty.call(movie, 'ownedSeasons')) {
+        if (Array.isArray(movie.ownedSeasons)) {
+            movie.ownedSeasons = parseSeasonInputList(movie.ownedSeasons);
+        } else if (movie.ownedSeasons === null) {
+            movie.ownedSeasons = null;
+        } else {
+            movie.ownedSeasons = parseSeasonInputList(movie.ownedSeasons);
+        }
+    }
+    return movie;
+}
+
+function formatSeasonList(nums) {
+    if (!Array.isArray(nums) || nums.length === 0) return '';
+    return nums.map(n => `S${n}`).join(', ');
+}
+
+function getTvSeasonSummary(movie) {
+    if (!movie || normalizeMediaType(movie.mediaType) !== 'tv') {
+        return {
+            isTv: false,
+            totalSeasons: null,
+            effectiveTotal: 0,
+            ownedSeasons: null,
+            missingSeasons: [],
+            isConfigured: false,
+            hasMissing: false
+        };
+    }
+
+    const totalSeasons = normalizePositiveSeasonInt(
+        movie.totalSeasons !== undefined && movie.totalSeasons !== null && movie.totalSeasons !== ''
+            ? movie.totalSeasons
+            : movie.seasonsTotal
+    );
+    const hasOwnedProp = Object.prototype.hasOwnProperty.call(movie, 'ownedSeasons') && Array.isArray(movie.ownedSeasons);
+    const ownedSeasons = hasOwnedProp ? parseSeasonInputList(movie.ownedSeasons) : null;
+    const maxOwned = ownedSeasons && ownedSeasons.length > 0 ? ownedSeasons[ownedSeasons.length - 1] : 0;
+    const effectiveTotal = Math.max(totalSeasons || 0, maxOwned);
+    const isConfigured = Array.isArray(ownedSeasons) && effectiveTotal > 0;
+    const ownedSet = new Set(ownedSeasons || []);
+    const missingSeasons = [];
+
+    if (isConfigured) {
+        for (let s = 1; s <= effectiveTotal; s++) {
+            if (!ownedSet.has(s)) missingSeasons.push(s);
+        }
+    }
+
+    return {
+        isTv: true,
+        totalSeasons,
+        effectiveTotal,
+        ownedSeasons,
+        missingSeasons,
+        isConfigured,
+        hasMissing: missingSeasons.length > 0
+    };
+}
+
 function ensureManualEntryDefaults(movie) {
     if (!movie || typeof movie !== 'object') return movie;
     movie.mediaType = normalizeMediaType(movie.mediaType);
@@ -207,6 +350,7 @@ function ensureManualEntryDefaults(movie) {
     }
     movie.posterUrl = sanitizeExternalUrl(movie.posterUrl);
     movie.externalUrl = sanitizeExternalUrl(movie.externalUrl);
+    normalizeTvSeasonData(movie);
     return movie;
 }
 
@@ -1466,6 +1610,7 @@ function loadMovies() {
                 m.mediaType = normalizeMediaType(m.mediaType);
                 if (m.posterUrl) m.posterUrl = sanitizeExternalUrl(m.posterUrl);
                 if (m.externalUrl) m.externalUrl = sanitizeExternalUrl(m.externalUrl);
+                normalizeTvSeasonData(m);
             });
             return movies;
         }

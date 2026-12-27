@@ -67,6 +67,24 @@ function renderEntryBadgesHtml(movie) {
     if (!safePoster) {
         badges.push(`<span class="entry-badge missing-poster-badge">🖼️ ${escapeHtml(tr('badge_no_poster', 'Kein Poster'))}</span>`);
     }
+    if (mType === 'tv' && typeof getTvSeasonSummary === 'function') {
+        const sum = getTvSeasonSummary(movie);
+        const trVars = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb.replace(/\{(\w+)\}/g, (_, n) => vars && vars[n] != null ? vars[n] : ''));
+        if (sum.isConfigured) {
+            const ownedLabel = tr('tv_seasons_owned_label', 'Vorhanden');
+            const missingLabel = tr('tv_seasons_missing_label', 'Fehlend');
+            const noneLabel = tr('tv_seasons_none', 'Keine');
+            const ownedTxt = sum.ownedSeasons.length > 0 ? formatSeasonList(sum.ownedSeasons) : noneLabel;
+            badges.push(`<span class="entry-badge seasons-owned">✓ ${escapeHtml(ownedLabel)}: ${escapeHtml(ownedTxt)}</span>`);
+            if (sum.hasMissing) {
+                badges.push(`<span class="entry-badge seasons-missing">✗ ${escapeHtml(missingLabel)}: ${escapeHtml(formatSeasonList(sum.missingSeasons))}</span>`);
+            } else {
+                badges.push(`<span class="entry-badge seasons-complete">★ ${escapeHtml(tr('tv_seasons_complete', 'Vollständig'))}</span>`);
+            }
+        } else if (sum.totalSeasons) {
+            badges.push(`<span class="entry-badge media-tv">📚 ${escapeHtml(trVars('tv_seasons_count_badge', '{count} Staffeln', { count: sum.totalSeasons }))}</span>`);
+        }
+    }
     return badges.length ? `<div class="entry-badges">${badges.join('')}</div>` : '';
 }
 
@@ -219,7 +237,17 @@ async function addMovies() {
             }
             if (existingIndex >= 0) {
                 if (settings.duplicateAction === 'replace') {
-                    const prevKey = movies[existingIndex]._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(movies[existingIndex]) : '');
+                    const existingEntry = movies[existingIndex];
+                    const prevKey = existingEntry._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(existingEntry) : '');
+                    if (existingEntry && (existingEntry.totalSeasons != null || Array.isArray(existingEntry.ownedSeasons))) {
+                        if (existingEntry.totalSeasons != null) {
+                            movie.totalSeasons = existingEntry.totalSeasons;
+                        }
+                        if (Array.isArray(existingEntry.ownedSeasons) && !Array.isArray(movie.ownedSeasons)) {
+                            movie.ownedSeasons = existingEntry.ownedSeasons.slice();
+                        }
+                        if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(movie);
+                    }
                     movies[existingIndex] = movie;
                     if (prevKey && typeof syncOnMoviesUpserted === 'function') {
                         syncOnMoviesUpserted([movie], prevKey);
@@ -933,6 +961,226 @@ function stampMovieEditor(movie, action) {
     }
 }
 
+const tvSeasonDrafts = {
+    edit: { totalSeasons: null, ownedSeasons: null },
+    manual: { totalSeasons: null, ownedSeasons: null }
+};
+
+function getTvSeasonDraftSummary(prefix) {
+    const draft = tvSeasonDrafts[prefix] || { totalSeasons: null, ownedSeasons: null };
+    if (typeof getTvSeasonSummary === 'function') {
+        return getTvSeasonSummary({
+            mediaType: 'tv',
+            totalSeasons: draft.totalSeasons,
+            ownedSeasons: draft.ownedSeasons
+        });
+    }
+    return { isTv: true, totalSeasons: draft.totalSeasons, effectiveTotal: draft.totalSeasons || 0, ownedSeasons: draft.ownedSeasons, missingSeasons: [], isConfigured: false, hasMissing: false };
+}
+
+function toggleTvSeasonEditorVisibility(prefix) {
+    const selectEl = document.getElementById(`${prefix}-media-type`);
+    const boxEl = document.getElementById(`${prefix}-tv-seasons-fieldset`);
+    if (!boxEl) return;
+    const isTv = selectEl && typeof normalizeMediaType === 'function'
+        ? normalizeMediaType(selectEl.value) === 'tv'
+        : (selectEl && selectEl.value === 'tv');
+    boxEl.style.display = isTv ? '' : 'none';
+    if (isTv) renderTvSeasonEditor(prefix);
+}
+
+function renderTvSeasonEditor(prefix) {
+    const chipsEl = document.getElementById(`${prefix}-tv-seasons-chips`);
+    const summaryEl = document.getElementById(`${prefix}-tv-seasons-summary`);
+    const totalInput = document.getElementById(`${prefix}-total-seasons`);
+    const draft = tvSeasonDrafts[prefix];
+    if (!draft || !chipsEl || !summaryEl) return;
+
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb.replace(/\{(\w+)\}/g, (_, n) => vars && vars[n] != null ? vars[n] : ''));
+    if (totalInput && document.activeElement !== totalInput) {
+        totalInput.value = draft.totalSeasons != null ? String(draft.totalSeasons) : '';
+    }
+
+    const sum = getTvSeasonDraftSummary(prefix);
+    const totalToRender = sum.effectiveTotal;
+    if (totalToRender <= 0) {
+        chipsEl.innerHTML = '';
+        summaryEl.textContent = tr('tv_seasons_total_hint', 'Anzahl Staffeln festlegen, um S1, S2, … als vorhanden oder fehlend zu markieren.');
+        return;
+    }
+
+    const ownedSet = new Set(Array.isArray(sum.ownedSeasons) ? sum.ownedSeasons : []);
+    const chips = [];
+    for (let s = 1; s <= totalToRender; s++) {
+        const isOwned = Array.isArray(sum.ownedSeasons) && ownedSet.has(s);
+        const isMissing = Array.isArray(sum.ownedSeasons) && !ownedSet.has(s);
+        const cls = isOwned ? 'season-chip owned' : (isMissing ? 'season-chip missing' : 'season-chip');
+        const symbol = isOwned ? '✓ ' : (isMissing ? '✗ ' : '');
+        const titleTxt = tr('tv_seasons_toggle_title', 'Staffel {num} als vorhanden/fehlend umschalten', { num: s });
+        chips.push(`<button type="button" class="${cls}" data-season="${s}" aria-pressed="${isOwned ? 'true' : 'false'}" title="${escapeHtml(titleTxt)}" onclick="toggleTvSeasonChip('${prefix}', ${s})">${symbol}S${s}</button>`);
+    }
+    chipsEl.innerHTML = chips.join('');
+
+    if (!Array.isArray(sum.ownedSeasons)) {
+        summaryEl.textContent = tr('tv_seasons_unset_hint', 'Noch nicht konfiguriert – wähle Staffeln aus oder nutze „Alle auswählen“.');
+    } else {
+        const ownedLabel = tr('tv_seasons_owned_label', 'Vorhanden');
+        const missingLabel = tr('tv_seasons_missing_label', 'Fehlend');
+        const noneLabel = tr('tv_seasons_none', 'Keine');
+        const ownedTxt = sum.ownedSeasons.length > 0 ? formatSeasonList(sum.ownedSeasons) : noneLabel;
+        const missingTxt = sum.missingSeasons.length > 0 ? formatSeasonList(sum.missingSeasons) : tr('tv_seasons_complete', 'Vollständig');
+        summaryEl.textContent = `${ownedLabel}: ${ownedTxt} | ${missingLabel}: ${missingTxt}`;
+    }
+}
+
+function onTvTotalSeasonsInput(prefix) {
+    const draft = tvSeasonDrafts[prefix];
+    const totalInput = document.getElementById(`${prefix}-total-seasons`);
+    if (!draft || !totalInput) return;
+    draft.totalSeasons = typeof normalizePositiveSeasonInt === 'function'
+        ? normalizePositiveSeasonInt(totalInput.value)
+        : null;
+    renderTvSeasonEditor(prefix);
+}
+
+function toggleTvSeasonChip(prefix, seasonNum) {
+    const draft = tvSeasonDrafts[prefix];
+    const clean = typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(seasonNum) : null;
+    if (!draft || clean === null) return;
+    const set = new Set(Array.isArray(draft.ownedSeasons) ? draft.ownedSeasons : []);
+    if (set.has(clean)) set.delete(clean);
+    else set.add(clean);
+    draft.ownedSeasons = [...set].sort((a, b) => a - b);
+    renderTvSeasonEditor(prefix);
+}
+
+function setAllTvSeasons(prefix, selectAll) {
+    const draft = tvSeasonDrafts[prefix];
+    if (!draft) return;
+    const sum = getTvSeasonDraftSummary(prefix);
+    const total = sum.effectiveTotal;
+    if (selectAll) {
+        if (total <= 0) return;
+        draft.ownedSeasons = Array.from({ length: total }, (_, idx) => idx + 1);
+    } else {
+        draft.ownedSeasons = total > 0 ? [] : null;
+    }
+    renderTvSeasonEditor(prefix);
+}
+
+function applyTvSeasonDraftToMovie(movie, prefix) {
+    const draft = tvSeasonDrafts[prefix];
+    if (!movie || !draft) return;
+    const mType = typeof normalizeMediaType === 'function' ? normalizeMediaType(movie.mediaType) : 'movie';
+    if (mType !== 'tv') return;
+    if (draft.totalSeasons != null) {
+        movie.totalSeasons = draft.totalSeasons;
+    } else {
+        movie.totalSeasons = null;
+    }
+    if (Array.isArray(draft.ownedSeasons)) {
+        movie.ownedSeasons = draft.ownedSeasons.slice().sort((a, b) => a - b);
+    } else {
+        delete movie.ownedSeasons;
+    }
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(movie);
+}
+
+function buildDetailTvSeasonsHtml(movie) {
+    if (!movie || typeof getTvSeasonSummary !== 'function') return '';
+    const sum = getTvSeasonSummary(movie);
+    if (!sum.isTv) return '';
+
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb.replace(/\{(\w+)\}/g, (_, n) => vars && vars[n] != null ? vars[n] : ''));
+    const readOnly = typeof isSyncReadOnly === 'function' && isSyncReadOnly();
+    const total = sum.effectiveTotal;
+    const ownedLabel = tr('tv_seasons_owned_label', 'Vorhanden');
+    const missingLabel = tr('tv_seasons_missing_label', 'Fehlend');
+    const noneLabel = tr('tv_seasons_none', 'Keine');
+
+    let bodyHtml = '';
+    if (total <= 0) {
+        bodyHtml = `<p class="hint" style="margin:0;">${escapeHtml(tr('tv_seasons_total_hint', 'Anzahl Staffeln festlegen, um S1, S2, … als vorhanden oder fehlend zu markieren.'))}</p>`;
+    } else {
+        const ownedSet = new Set(Array.isArray(sum.ownedSeasons) ? sum.ownedSeasons : []);
+        const chips = [];
+        for (let s = 1; s <= total; s++) {
+            const isOwned = Array.isArray(sum.ownedSeasons) && ownedSet.has(s);
+            const isMissing = Array.isArray(sum.ownedSeasons) && !ownedSet.has(s);
+            const cls = isOwned ? 'season-chip owned' : (isMissing ? 'season-chip missing' : 'season-chip');
+            const symbol = isOwned ? '✓ ' : (isMissing ? '✗ ' : '');
+            const titleTxt = tr('tv_seasons_toggle_title', 'Staffel {num} als vorhanden/fehlend umschalten', { num: s });
+            chips.push(`<button type="button" class="${cls}" data-season="${s}" aria-pressed="${isOwned ? 'true' : 'false'}" ${readOnly ? 'disabled' : ''} title="${escapeHtml(titleTxt)}" onclick="toggleDetailTvSeason(${s})">${symbol}S${s}</button>`);
+        }
+        const summaryLine = sum.isConfigured
+            ? `${ownedLabel}: ${sum.ownedSeasons.length > 0 ? formatSeasonList(sum.ownedSeasons) : noneLabel} | ${missingLabel}: ${sum.hasMissing ? formatSeasonList(sum.missingSeasons) : tr('tv_seasons_complete', 'Vollständig')}`
+            : tr('tv_seasons_unset_hint', 'Noch nicht konfiguriert – wähle Staffeln aus oder nutze „Alle auswählen“.');
+        const bulkBtns = !readOnly
+            ? `<div class="tv-seasons-bulk-btns">
+                    <button type="button" class="btn btn-small btn-outline" onclick="setAllDetailTvSeasons(true)">${escapeHtml(tr('tv_seasons_select_all', 'Alle auswählen'))}</button>
+                    <button type="button" class="btn btn-small btn-outline" onclick="setAllDetailTvSeasons(false)">${escapeHtml(tr('tv_seasons_clear', 'Auswahl leeren'))}</button>
+               </div>`
+            : '';
+        bodyHtml = `
+            <div class="tv-seasons-chips">${chips.join('')}</div>
+            <div class="tv-seasons-summary hint">${escapeHtml(summaryLine)}</div>
+            ${bulkBtns}
+        `;
+    }
+
+    return `
+        <div class="tv-seasons-detail-section">
+            <div class="tv-seasons-detail-header">
+                <span>${escapeHtml(tr('tv_seasons_detail_heading', 'Staffeln (Vorhanden / Fehlend)'))}</span>
+            </div>
+            ${bodyHtml}
+        </div>
+    `;
+}
+
+function toggleDetailTvSeason(seasonNum) {
+    if (typeof guardWriteAction === 'function' && !guardWriteAction()) return;
+    if (!currentDescriptionMovie) return;
+    const clean = typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(seasonNum) : null;
+    if (clean === null) return;
+    const prevKey = currentDescriptionMovie._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(currentDescriptionMovie) : '');
+    const set = new Set(Array.isArray(currentDescriptionMovie.ownedSeasons) ? currentDescriptionMovie.ownedSeasons : []);
+    if (set.has(clean)) set.delete(clean);
+    else set.add(clean);
+    currentDescriptionMovie.ownedSeasons = [...set].sort((a, b) => a - b);
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(currentDescriptionMovie);
+    if (typeof stampMovieEditor === 'function') stampMovieEditor(currentDescriptionMovie, 'edited');
+    saveMovies(movies);
+    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([currentDescriptionMovie], prevKey);
+    applyFilters();
+    renderMovieDescriptionDialog(currentDescriptionMovie, currentDescriptionState || {});
+}
+
+function setAllDetailTvSeasons(selectAll) {
+    if (typeof guardWriteAction === 'function' && !guardWriteAction()) return;
+    if (!currentDescriptionMovie || typeof getTvSeasonSummary !== 'function') return;
+    const sum = getTvSeasonSummary(currentDescriptionMovie);
+    if (!sum.isTv || sum.effectiveTotal <= 0) return;
+    const prevKey = currentDescriptionMovie._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(currentDescriptionMovie) : '');
+    currentDescriptionMovie.ownedSeasons = selectAll
+        ? Array.from({ length: sum.effectiveTotal }, (_, idx) => idx + 1)
+        : [];
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(currentDescriptionMovie);
+    if (typeof stampMovieEditor === 'function') stampMovieEditor(currentDescriptionMovie, 'edited');
+    saveMovies(movies);
+    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([currentDescriptionMovie], prevKey);
+    applyFilters();
+    renderMovieDescriptionDialog(currentDescriptionMovie, currentDescriptionState || {});
+}
+
+function openTvSeasonsEdit(index) {
+    editMovie(index);
+    const box = document.getElementById('edit-tv-seasons-fieldset');
+    if (box && typeof box.scrollIntoView === 'function') {
+        setTimeout(() => box.scrollIntoView({ behavior: 'smooth', block: 'center' }), 80);
+    }
+}
+
 function editMovie(index) {
     if (typeof guardWriteAction === 'function' && !guardWriteAction()) return;
     const movie = movies[index];
@@ -946,6 +1194,16 @@ function editMovie(index) {
     if (mediaTypeSelect) {
         mediaTypeSelect.value = typeof normalizeMediaType === 'function' ? normalizeMediaType(movie.mediaType) : 'movie';
     }
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(movie);
+    tvSeasonDrafts.edit = {
+        totalSeasons: typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(movie.totalSeasons) : null,
+        ownedSeasons: Array.isArray(movie.ownedSeasons) ? movie.ownedSeasons.slice() : null
+    };
+    const editTotalSeasonsEl = document.getElementById('edit-total-seasons');
+    if (editTotalSeasonsEl) {
+        editTotalSeasonsEl.value = tvSeasonDrafts.edit.totalSeasons != null ? String(tvSeasonDrafts.edit.totalSeasons) : '';
+    }
+    toggleTvSeasonEditorVisibility('edit');
     document.getElementById('edit-year').value = movie.year || '';
     document.getElementById('edit-fsk').value = (movie.fsk == null || movie.fsk === 'unknown' || movie.fsk === '') ? '' : String(movie.fsk);
     document.getElementById('edit-genres').value = (movie.genres || []).join(', ');
@@ -1134,6 +1392,9 @@ async function handleEditSubmit(event) {
                     if (!movie.voteAverage && details.voteAverage) movie.voteAverage = details.voteAverage;
                     if (movie.collectionId == null && details.collectionId != null) movie.collectionId = details.collectionId;
                     if (!movie.collectionName && details.collectionName) movie.collectionName = details.collectionName;
+                    if (details.mediaType === 'tv' && tvSeasonDrafts.edit.totalSeasons == null && details.totalSeasons != null) {
+                        tvSeasonDrafts.edit.totalSeasons = details.totalSeasons;
+                    }
                 }
             } catch (e) {}
         }
@@ -1157,6 +1418,7 @@ async function handleEditSubmit(event) {
 
     const shelfValue = document.getElementById('edit-shelf').value;
     movie.shelfCategory = shelfValue || null;
+    applyTvSeasonDraftToMovie(movie, 'edit');
     if (typeof ensureManualEntryDefaults === 'function') ensureManualEntryDefaults(movie);
     stampMovieEditor(movie, 'edited');
     delete movie._syncKey;
@@ -1260,11 +1522,21 @@ async function relinkCurrentEditEntry() {
             if (movie.collectionId == null && details.collectionId != null) movie.collectionId = details.collectionId;
             if (!movie.collectionName && details.collectionName) movie.collectionName = details.collectionName;
         }
+        if (details.mediaType === 'tv' && details.totalSeasons != null && movie.totalSeasons == null) {
+            movie.totalSeasons = details.totalSeasons;
+        }
+        tvSeasonDrafts.edit = {
+            totalSeasons: typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(movie.totalSeasons) : null,
+            ownedSeasons: Array.isArray(movie.ownedSeasons) ? movie.ownedSeasons.slice() : null
+        };
 
         document.getElementById('edit-title').value = movie.title || '';
         renderEditTitleHint(movie);
         const mtEl = document.getElementById('edit-media-type');
         if (mtEl) mtEl.value = movie.mediaType || 'movie';
+        const editTotEl = document.getElementById('edit-total-seasons');
+        if (editTotEl) editTotEl.value = tvSeasonDrafts.edit.totalSeasons != null ? String(tvSeasonDrafts.edit.totalSeasons) : '';
+        toggleTvSeasonEditorVisibility('edit');
         document.getElementById('edit-year').value = movie.year || '';
         document.getElementById('edit-fsk').value = (movie.fsk == null || movie.fsk === 'unknown' || movie.fsk === '') ? '' : String(movie.fsk);
         document.getElementById('edit-genres').value = (movie.genres || []).join(', ');
@@ -1300,6 +1572,13 @@ function openManualEntryDialog(prefill = {}) {
     if (titleEl) titleEl.value = opts.title || '';
     const mediaEl = document.getElementById('manual-media-type');
     if (mediaEl) mediaEl.value = typeof normalizeMediaType === 'function' ? normalizeMediaType(opts.mediaType) : 'movie';
+    tvSeasonDrafts.manual = {
+        totalSeasons: typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(opts.totalSeasons ?? opts.seasonsTotal) : null,
+        ownedSeasons: Array.isArray(opts.ownedSeasons) ? opts.ownedSeasons.slice() : null
+    };
+    const manualTotEl = document.getElementById('manual-total-seasons');
+    if (manualTotEl) manualTotEl.value = tvSeasonDrafts.manual.totalSeasons != null ? String(tvSeasonDrafts.manual.totalSeasons) : '';
+    toggleTvSeasonEditorVisibility('manual');
     const yearEl = document.getElementById('manual-year');
     if (yearEl) yearEl.value = opts.year || '';
     const fskEl = document.getElementById('manual-fsk');
@@ -1387,6 +1666,7 @@ function handleManualEntrySubmit(event) {
         dtddSearchUrl: buildDtddSearchUrl(title),
         source: 'manual'
     });
+    applyTvSeasonDraftToMovie(entry, 'manual');
     if (typeof stampMovieEditor === 'function') stampMovieEditor(entry, 'added');
 
     movies.push(entry);
@@ -1473,8 +1753,11 @@ async function refetchMissingImpl() {
                         externalUrl: orig.externalUrl || fresh.externalUrl || null,
                         overviewDe: orig.overviewDe || fresh.overviewDe || '',
                         imdbId: orig.imdbId || fresh.imdbId || null,
+                        totalSeasons: orig.totalSeasons != null ? orig.totalSeasons : (fresh.totalSeasons != null ? fresh.totalSeasons : undefined),
                         source: fresh.source || 'tmdb'
                     };
+                    if (merged.totalSeasons === undefined) delete merged.totalSeasons;
+                    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(merged);
                     delete merged.tmdbLookupFailed;
                     delete merged._syncKey;
                     movies[mainIdx] = merged;
@@ -1910,6 +2193,7 @@ function renderMovieDescriptionDialog(movie, state = {}) {
                     ${externalActionsHtml}
                 </div>
                 ${trailerSectionHtml}
+                ${buildDetailTvSeasonsHtml(movie)}
                 ${triggersHtml}
             </div>
         </div>
@@ -2679,10 +2963,16 @@ function applyPendingJsonImport() {
     const mode = modeSelect ? modeSelect.value : 'replace';
     const { movies: loadedMovies, barcodeMap: importedBarcodeMap, shelfCategories: importedShelfCategories } = pendingJsonImport;
     const prev = movies.slice();
+    const normalizedLoaded = (Array.isArray(loadedMovies) ? loadedMovies : []).map(m => {
+        if (!m || typeof m !== 'object') return m;
+        if (typeof normalizeMediaType === 'function') m.mediaType = normalizeMediaType(m.mediaType);
+        if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(m);
+        return m;
+    });
 
     if (mode === 'merge') {
         const existingKeys = new Set(prev.map(m => buildJsonImportKey(m)).filter(Boolean));
-        const toAdd = loadedMovies.filter(m => {
+        const toAdd = normalizedLoaded.filter(m => {
             const k = buildJsonImportKey(m);
             if (k && existingKeys.has(k)) return false;
             if (k) existingKeys.add(k);
@@ -2690,7 +2980,7 @@ function applyPendingJsonImport() {
         });
         movies = prev.concat(toAdd);
     } else {
-        movies = loadedMovies;
+        movies = normalizedLoaded;
     }
     saveMovies(movies);
 
@@ -3539,6 +3829,50 @@ function partLabel(part) {
         : `Teil ${part.partNumber}: ${titleWithYear}`;
 }
 
+function computeMissingTvSeries() {
+    if (typeof getTvSeasonSummary !== 'function') return [];
+    const results = [];
+    for (let i = 0; i < movies.length; i++) {
+        const m = movies[i];
+        if (!m) continue;
+        const sum = getTvSeasonSummary(m);
+        if (sum.isTv && sum.isConfigured && sum.hasMissing) {
+            results.push({ index: i, movie: m, summary: sum });
+        }
+    }
+    return results.sort((a, b) => (a.movie.title || '').localeCompare(b.movie.title || '', 'de-CH'));
+}
+
+function computeMissingItemsReport() {
+    const tr = (k, fb) => (typeof t === 'function' ? t(k, fb) : fb);
+    const noneLabel = tr('tv_seasons_none', 'Keine');
+    const items = [];
+
+    const incompleteCollections = computeSeriesStatus().filter(s => s.missing.length > 0);
+    for (const s of incompleteCollections) {
+        items.push({
+            kind: 'movie',
+            title: s.name || '',
+            ownedText: s.owned.map(({ part }) => partLabel(part)).join(', '),
+            missingText: s.missing.map(partLabel).join(', '),
+            totalText: String(s.released.length)
+        });
+    }
+
+    const incompleteTv = computeMissingTvSeries();
+    for (const { movie, summary } of incompleteTv) {
+        items.push({
+            kind: 'tv',
+            title: movie.title || '',
+            ownedText: summary.ownedSeasons.length > 0 ? formatSeasonList(summary.ownedSeasons) : noneLabel,
+            missingText: formatSeasonList(summary.missingSeasons),
+            totalText: String(summary.effectiveTotal)
+        });
+    }
+
+    return items;
+}
+
 function renderSeriesSection() {
     if (!renderSeriesSection._init) {
         renderSeriesSection._init = true;
@@ -3546,13 +3880,17 @@ function renderSeriesSection() {
     }
     const listEl = document.getElementById('series-list');
     const countEl = document.getElementById('series-missing-count');
+    const exportMissingCountEl = document.getElementById('export-missing-count');
     if (!listEl) return;
 
     const status = computeSeriesStatus();
     const incomplete = status.filter(s => s.missing.length > 0);
-    if (countEl) countEl.textContent = incomplete.length;
+    const incompleteTv = computeMissingTvSeries();
+    const totalMissingEntries = incomplete.length + incompleteTv.length;
+    if (countEl) countEl.textContent = totalMissingEntries;
+    if (exportMissingCountEl) exportMissingCountEl.textContent = totalMissingEntries;
 
-    if (incomplete.length === 0) {
+    if (totalMissingEntries === 0) {
         let msg;
         if (status.length > 0) {
             const noun = status.length === 1
@@ -3578,8 +3916,12 @@ function renderSeriesSection() {
     const upcomingLabel = typeof t === 'function' ? t('series_upcoming_label', 'Noch nicht erschienen:') : 'Noch nicht erschienen:';
     const ownedLabel = typeof t === 'function' ? t('series_owned_label', 'Vorhandene Teile:') : 'Vorhandene Teile:';
     const missingLabel = typeof t === 'function' ? t('series_missing_label', 'Fehlende Teile:') : 'Fehlende Teile:';
+    const tvOwnedLabel = typeof t === 'function' ? t('tv_seasons_owned_label', 'Vorhanden') : 'Vorhanden';
+    const tvMissingLabel = typeof t === 'function' ? t('tv_seasons_missing_label', 'Fehlend') : 'Fehlend';
+    const tvEditLabel = typeof t === 'function' ? t('tv_seasons_edit_btn', '✏️ Staffeln bearbeiten') : '✏️ Staffeln bearbeiten';
+    const readOnly = typeof isSyncReadOnly === 'function' && isSyncReadOnly();
 
-    listEl.innerHTML = incomplete.map(s => {
+    const collectionCardsHtml = incomplete.map(s => {
         const ownedHtml = s.owned.map(({ part }) =>
             `<span class="part-badge owned">✓ ${escapeHtml(partLabel(part))}</span>`).join('') || '<span class="hint">–</span>';
         const missingHtml = s.missing.map(part =>
@@ -3602,7 +3944,29 @@ function renderSeriesSection() {
                 <div class="series-row"><span class="series-row-label">${escapeHtml(missingLabel)}</span><div class="series-parts">${missingHtml}</div></div>
                 ${upcomingHtml}
             </div>`;
-    }).join('');
+    });
+
+    const tvCardsHtml = incompleteTv.map(({ index, movie, summary }) => {
+        const ownedHtml = summary.ownedSeasons.length > 0
+            ? summary.ownedSeasons.map(s => `<span class="part-badge owned">✓ S${s}</span>`).join('')
+            : '<span class="hint">–</span>';
+        const missingHtml = summary.missingSeasons.map(s => `<span class="part-badge missing">✗ S${s}</span>`).join('');
+        const editBtnHtml = readOnly
+            ? ''
+            : `<button type="button" class="btn btn-small btn-outline" onclick="openTvSeasonsEdit(${index})">${escapeHtml(tvEditLabel)}</button>`;
+        return `
+            <div class="series-card">
+                <div class="series-card-head">
+                    <h3>📺 ${escapeHtml(movie.title || '')}</h3>
+                    <span class="progress-badge">${summary.ownedSeasons.length} / ${summary.effectiveTotal}</span>
+                </div>
+                <div class="series-row"><span class="series-row-label">${escapeHtml(tvOwnedLabel)}:</span><div class="series-parts">${ownedHtml}</div></div>
+                <div class="series-row"><span class="series-row-label">${escapeHtml(tvMissingLabel)}:</span><div class="series-parts">${missingHtml}</div></div>
+                ${editBtnHtml ? `<div class="series-row" style="margin-top:6px;">${editBtnHtml}</div>` : ''}
+            </div>`;
+    });
+
+    listEl.innerHTML = collectionCardsHtml.concat(tvCardsHtml).join('');
     if (typeof applyRolePermissionsUI === 'function') applyRolePermissionsUI();
 }
 
@@ -3710,6 +4074,24 @@ async function addSeriesPart(tmdbId, btn) {
 }
 
 function getSeriesExportText(movie, seriesStatus) {
+    if (!movie) return '';
+    if (typeof getTvSeasonSummary === 'function') {
+        const sum = getTvSeasonSummary(movie);
+        if (sum.isTv) {
+            if (sum.isConfigured) {
+                const ownedLabel = typeof t === 'function' ? t('tv_seasons_owned_label', 'Vorhanden') : 'Vorhanden';
+                const missingLabel = typeof t === 'function' ? t('tv_seasons_missing_label', 'Fehlend') : 'Fehlend';
+                const noneLabel = typeof t === 'function' ? t('tv_seasons_none', 'Keine') : 'Keine';
+                const ownedTxt = sum.ownedSeasons.length > 0 ? formatSeasonList(sum.ownedSeasons) : noneLabel;
+                let tvText = `${ownedLabel}: ${ownedTxt}`;
+                if (sum.hasMissing) tvText += `; ${missingLabel}: ${formatSeasonList(sum.missingSeasons)}`;
+                return tvText;
+            }
+            if (sum.totalSeasons) {
+                return `${sum.totalSeasons} Staffeln`;
+            }
+        }
+    }
     if (!movie.collectionId) return '';
     const s = (seriesStatus || computeSeriesStatus()).find(x => x.collectionId === movie.collectionId);
     if (!s) return movie.collectionName || '';

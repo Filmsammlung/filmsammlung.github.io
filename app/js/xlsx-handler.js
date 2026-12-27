@@ -84,6 +84,12 @@ function detectImportColumnMap(headerRow) {
             map.dtddLink = idx; recognized++;
         } else if (map.tmdbLink == null && (h === 'tmdb link' || h === 'tmdb url' || h === 'tmdb' || h === 'themoviedb')) {
             map.tmdbLink = idx; recognized++;
+        } else if (map.totalSeasons == null && (h === 'staffeln gesamt' || h === 'total seasons' || h === 'seasons total' || h === 'anzahl staffeln' || h === 'staffeln')) {
+            map.totalSeasons = idx; recognized++;
+        } else if (map.ownedSeasons == null && (h === 'vorhandene staffeln' || h === 'owned seasons' || h === 'staffeln vorhanden')) {
+            map.ownedSeasons = idx; recognized++;
+        } else if (map.missingSeasons == null && (h === 'fehlende staffeln' || h === 'missing seasons' || h === 'staffeln fehlend')) {
+            map.missingSeasons = idx; recognized++;
         } else if (map.source == null && (h === 'datenquelle' || h === 'source' || h === 'quelle')) {
             map.source = idx; recognized++;
         }
@@ -196,13 +202,25 @@ function buildImportedMovieRecord(row, colMap) {
     const seriesRaw = get('series');
     const collectionName = seriesRaw ? seriesRaw.split(/[–;]/)[0].trim() : null;
 
+    const totalSeasonsRaw = get('totalSeasons');
+    const ownedSeasonsRaw = get('ownedSeasons');
+    const totalSeasons = typeof normalizePositiveSeasonInt === 'function'
+        ? normalizePositiveSeasonInt(totalSeasonsRaw)
+        : null;
+    const ownedSeasons = typeof parseSeasonInputList === 'function'
+        ? parseSeasonInputList(ownedSeasonsRaw)
+        : null;
+    const inferredMediaType = (importedMediaType === 'movie' && (totalSeasons !== null || (ownedSeasons && ownedSeasons.length > 0)))
+        ? 'tv'
+        : importedMediaType;
+
     const hasMetadata = year !== null && fsk !== 'unknown' && genres.length > 0;
-    const hasAnyInfo = year !== null || fsk !== 'unknown' || genres.length > 0 || !!director || runtime !== null || hasImportedTriggers;
+    const hasAnyInfo = year !== null || fsk !== 'unknown' || genres.length > 0 || !!director || runtime !== null || hasImportedTriggers || totalSeasons !== null || ownedSeasons !== null;
     const completeness = hasMetadata ? 'complete' : (hasAnyInfo ? 'partial' : 'title_only');
 
     const movieObj = {
         id: importedTmdbId,
-        mediaType: importedMediaType,
+        mediaType: inferredMediaType,
         title,
         originalTitle: originalTitle || '',
         year,
@@ -226,6 +244,8 @@ function buildImportedMovieRecord(row, colMap) {
         dtddFetchedAt: hasImportedTriggers ? new Date().toISOString() : undefined,
         source: sourceRaw || (importedTmdbId ? 'import' : 'manual')
     };
+    if (totalSeasons !== null) movieObj.totalSeasons = totalSeasons;
+    if (Array.isArray(ownedSeasons)) movieObj.ownedSeasons = ownedSeasons;
     if (typeof ensureManualEntryDefaults === 'function') ensureManualEntryDefaults(movieObj);
 
     return {
@@ -487,8 +507,29 @@ function updateImportPreviewSummary() {
     }
 }
 
-function mergeImportedAndFetchedMovie(imported, fetched) {
-    if (!fetched) return imported;
+function preserveExistingTvSeasonData(target, existing) {
+    if (!target || !existing) return target;
+    const targetType = typeof normalizeMediaType === 'function' ? normalizeMediaType(target.mediaType) : target.mediaType;
+    const existingType = typeof normalizeMediaType === 'function' ? normalizeMediaType(existing.mediaType) : existing.mediaType;
+    if (targetType !== 'tv' && existingType !== 'tv') return target;
+
+    // Never silently clobber a manual totalSeasons override or explicit ownedSeasons array (including [])
+    if (target.totalSeasons == null && existing.totalSeasons != null) {
+        target.totalSeasons = existing.totalSeasons;
+    }
+    if (!Array.isArray(target.ownedSeasons) && Array.isArray(existing.ownedSeasons)) {
+        target.ownedSeasons = existing.ownedSeasons.slice();
+    }
+    if (typeof normalizeTvSeasonData === 'function') {
+        normalizeTvSeasonData(target);
+    }
+    return target;
+}
+
+function mergeImportedAndFetchedMovie(imported, fetched, existingMovie) {
+    if (!fetched) {
+        return existingMovie ? preserveExistingTvSeasonData({ ...imported }, existingMovie) : imported;
+    }
     const merged = { ...fetched };
 
     if (imported.shelfCategory) merged.shelfCategory = imported.shelfCategory;
@@ -515,6 +556,21 @@ function mergeImportedAndFetchedMovie(imported, fetched) {
     }
     if (imported.customTriggers && imported.customTriggers.length) {
         merged.customTriggers = imported.customTriggers;
+    }
+
+    // Precedence for TV season fields: imported > existing user override > TMDB fetched number_of_seasons
+    if (imported.totalSeasons != null) {
+        merged.totalSeasons = imported.totalSeasons;
+    } else if (existingMovie && existingMovie.totalSeasons != null) {
+        merged.totalSeasons = existingMovie.totalSeasons;
+    }
+    if (Array.isArray(imported.ownedSeasons)) {
+        merged.ownedSeasons = imported.ownedSeasons.slice();
+    } else if (existingMovie && Array.isArray(existingMovie.ownedSeasons)) {
+        merged.ownedSeasons = existingMovie.ownedSeasons.slice();
+    }
+    if (typeof normalizeTvSeasonData === 'function') {
+        normalizeTvSeasonData(merged);
     }
     return merged;
 }
@@ -557,7 +613,8 @@ async function runConfirmedImport() {
                     const query = imported.year ? `${imported.title} (${imported.year})` : imported.title;
                     showToast(`Import ${i + 1}/${toImport.length}: Lade ${imported.title}…`);
                     const fetched = await fetchMovie(query, { fetchDtdd: needsDtdd });
-                    finalMovie = mergeImportedAndFetchedMovie(imported, fetched);
+                    const existingDup = row.isDuplicate && row.duplicateIndex >= 0 ? movies[row.duplicateIndex] : null;
+                    finalMovie = mergeImportedAndFetchedMovie(imported, fetched, existingDup);
                     if (i < toImport.length - 1) await new Promise(r => setTimeout(r, delay));
                 } else {
                     savedApiCalls++;
@@ -570,6 +627,7 @@ async function runConfirmedImport() {
                 const dupIdx = findExistingDuplicateIndex(finalMovie);
                 if (dupIdx >= 0) {
                     if (!skipDups) {
+                        preserveExistingTvSeasonData(finalMovie, movies[dupIdx]);
                         movies[dupIdx] = finalMovie;
                         syncedBatch.push(finalMovie);
                         replaced++;
@@ -605,6 +663,9 @@ function getExportColumnLabel(col) {
     const tr = (k, fb) => (typeof t === 'function' ? t(k, fb) : fb);
     if (col.key === 'triggers') return tr('export_col_triggers', 'Triggerwarnungen (6 Hauptkategorien)');
     if (col.key === 'tmdbLink') return tr('export_col_tmdb_link', 'TMDB-Link');
+    if (col.key === 'totalSeasons') return tr('export_col_total_seasons', 'Staffeln gesamt');
+    if (col.key === 'ownedSeasons') return tr('export_col_owned_seasons', 'Vorhandene Staffeln');
+    if (col.key === 'missingSeasons') return tr('export_col_missing_seasons', 'Fehlende Staffeln');
     return col.label;
 }
 
@@ -678,6 +739,21 @@ function getExportCellValue(movie, key, seriesStatus) {
         case 'triggersChecked': return movie.triggersChecked ? 'Geprüft' : 'Ungeprüft';
         case 'dtddLink': return movie.dtddUrl || movie.dtddSearchUrl || buildDtddSearchUrl(movie.originalTitle || movie.title);
         case 'tmdbLink': return buildTmdbMovieLink(movie).url;
+        case 'totalSeasons': {
+            if (typeof getTvSeasonSummary !== 'function') return '';
+            const sum = getTvSeasonSummary(movie);
+            return sum.isTv && sum.effectiveTotal > 0 ? sum.effectiveTotal : '';
+        }
+        case 'ownedSeasons': {
+            if (typeof getTvSeasonSummary !== 'function') return '';
+            const sum = getTvSeasonSummary(movie);
+            return sum.isTv && Array.isArray(sum.ownedSeasons) ? formatSeasonList(sum.ownedSeasons) : '';
+        }
+        case 'missingSeasons': {
+            if (typeof getTvSeasonSummary !== 'function') return '';
+            const sum = getTvSeasonSummary(movie);
+            return sum.isTv && sum.isConfigured ? formatSeasonList(sum.missingSeasons) : '';
+        }
         case 'source': return movie.source || '';
         default: return '';
     }
@@ -917,10 +993,18 @@ function printMovies(scope, sortValue, columnKeys, groupBy, includePosters, incl
 
     const jobTitle = `Filmsammlung_${new Date().toISOString().slice(0, 10)}`;
     const launch = () => {
-        if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.printPage === 'function') {
-            window.AndroidPrintBridge.printPage(jobTitle);
-        } else {
-            window.print();
+        try {
+            if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.printPage === 'function') {
+                window.AndroidPrintBridge.printPage(jobTitle);
+            } else if (typeof window.print === 'function') {
+                window.print();
+            } else {
+                cleanupCustomPrint();
+                showToast('Druckfunktion ist auf diesem Gerät nicht verfügbar.');
+            }
+        } catch (err) {
+            cleanupCustomPrint();
+            showToast(`Drucken fehlgeschlagen: ${err && err.message ? err.message : err}`);
         }
     };
 
@@ -968,6 +1052,143 @@ function exportMovies(format, scope, sortValue, columnKeys) {
     return list.length;
 }
 
+// ===== Missing-Only Export & Print (Filmreihen & TV-Staffeln) =====
+
+function escapeRfc4180CsvCell(val) {
+    const str = String(val ?? '');
+    return /[",\r\n]/.test(str) ? `"${str.replace(/"/g, '""')}"` : str;
+}
+
+function getMissingReportExportData() {
+    const tr = (k, fb) => (typeof t === 'function' ? t(k, fb) : fb);
+    const items = typeof computeMissingItemsReport === 'function' ? computeMissingItemsReport() : [];
+    const header = [
+        tr('missing_export_col_type', 'Typ'),
+        tr('missing_export_col_name', 'Titel / Reihe'),
+        tr('missing_export_col_owned', 'Vorhanden'),
+        tr('missing_export_col_missing', 'Fehlend'),
+        tr('missing_export_col_total', 'Gesamt')
+    ];
+    const rows = items.map(item => [
+        item.kind === 'tv'
+            ? tr('missing_export_type_tv_series', 'TV-Serie')
+            : tr('missing_export_type_movie_series', 'Filmreihe'),
+        item.title || '',
+        item.ownedText || '',
+        item.missingText || '',
+        item.totalText || ''
+    ]);
+    return { items, header, rows };
+}
+
+function buildMissingPrintSheetHtml(data) {
+    const tr = (k, fb) => (typeof t === 'function' ? t(k, fb) : fb);
+    const title = tr('missing_export_title', 'Fehlende Filmreihen-Teile & TV-Staffeln');
+    const lang = typeof getAppLanguage === 'function' ? getAppLanguage() : 'de-CH';
+    const dateStr = new Date().toLocaleDateString(lang === 'en' ? 'en-GB' : 'de-CH');
+    const headerCells = data.header.map(h => `<th>${escapeHtml(h)}</th>`).join('');
+    const bodyRows = data.rows.map(r => `<tr>${r.map((cell, idx) =>
+        idx === 1 ? `<td><b>${escapeHtml(String(cell || ''))}</b></td>` : `<td>${escapeHtml(String(cell || '–'))}</td>`
+    ).join('')}</tr>`).join('');
+
+    return `
+        <div class="print-sheet-header">
+            <h1>${escapeHtml(title)}</h1>
+            <div class="print-sheet-meta">${escapeHtml(dateStr)} · ${data.rows.length}</div>
+        </div>
+        <table class="print-sheet-table">
+            <thead><tr>${headerCells}</tr></thead>
+            <tbody>${bodyRows}</tbody>
+        </table>
+    `;
+}
+
+function printMissingOnly() {
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb);
+    const data = getMissingReportExportData();
+    if (data.rows.length === 0) {
+        showToast(tr('missing_export_empty_toast', 'Keine fehlenden Filmreihen-Teile oder TV-Staffeln vorhanden.'));
+        return 0;
+    }
+    const sheet = document.getElementById('print-sheet');
+    if (!sheet) {
+        showToast('Druckbereich konnte nicht initialisiert werden.');
+        return 0;
+    }
+
+    sheet.innerHTML = buildMissingPrintSheetHtml(data);
+    sheet.setAttribute('aria-hidden', 'false');
+    document.body.classList.add('custom-print-active');
+
+    const jobTitle = `Filmsammlung_Missing_${new Date().toISOString().slice(0, 10)}`;
+    const launch = () => {
+        try {
+            if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.printPage === 'function') {
+                window.AndroidPrintBridge.printPage(jobTitle);
+            } else if (typeof window.print === 'function') {
+                window.print();
+            } else {
+                cleanupCustomPrint();
+                showToast('Druckfunktion ist auf diesem Gerät nicht verfügbar.');
+            }
+        } catch (err) {
+            cleanupCustomPrint();
+            showToast(`Drucken fehlgeschlagen: ${err && err.message ? err.message : err}`);
+        }
+    };
+
+    if (typeof requestAnimationFrame === 'function') {
+        requestAnimationFrame(() => setTimeout(launch, 60));
+    } else {
+        setTimeout(launch, 60);
+    }
+    showToast(tr('missing_export_print_toast', 'Druck- / PDF-Ansicht für {count} fehlende Einträge wird geöffnet…', { count: data.rows.length }));
+    return data.rows.length;
+}
+
+function exportMissingOnlyCsv() {
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb);
+    const data = getMissingReportExportData();
+    if (data.rows.length === 0) {
+        showToast(tr('missing_export_empty_toast', 'Keine fehlenden Filmreihen-Teile oder TV-Staffeln vorhanden.'));
+        return 0;
+    }
+    const csv = '\uFEFF' + [data.header, ...data.rows]
+        .map(row => row.map(escapeRfc4180CsvCell).join(','))
+        .join('\r\n') + '\r\n';
+    const blob = new Blob([csv], { type: 'text/csv;charset=utf-8;' });
+    const url = URL.createObjectURL(blob);
+    const link = document.createElement('a');
+    link.href = url;
+    link.download = `filmsammlung_missing_${new Date().toISOString().slice(0, 10)}.csv`;
+    document.body.appendChild(link);
+    link.click();
+    link.remove();
+    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    showToast(tr('missing_export_csv_toast', '{count} fehlende Einträge als CSV (UTF-8, RFC 4180) exportiert.', { count: data.rows.length }));
+    return data.rows.length;
+}
+
+function exportMissingOnlyXlsx() {
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb);
+    const data = getMissingReportExportData();
+    if (data.rows.length === 0) {
+        showToast(tr('missing_export_empty_toast', 'Keine fehlenden Filmreihen-Teile oder TV-Staffeln vorhanden.'));
+        return 0;
+    }
+    if (typeof XLSX === 'undefined' || !XLSX.utils || !XLSX.writeFile) {
+        showToast('Excel-Bibliothek ist nicht verfügbar.');
+        return 0;
+    }
+    const ws = XLSX.utils.aoa_to_sheet([data.header, ...data.rows]);
+    ws['!cols'] = [{ wch: 18 }, { wch: 36 }, { wch: 32 }, { wch: 36 }, { wch: 14 }];
+    const wb = XLSX.utils.book_new();
+    XLSX.utils.book_append_sheet(wb, ws, 'Missing');
+    XLSX.writeFile(wb, `filmsammlung_missing_${new Date().toISOString().slice(0, 10)}.xlsx`);
+    showToast(tr('missing_export_xlsx_toast', '{count} fehlende Einträge als Excel (.xlsx) exportiert.', { count: data.rows.length }));
+    return data.rows.length;
+}
+
 function openExportDialog(format, forcedScope) {
     if (movies.length === 0) {
         showToast('Keine Filme zum Exportieren oder Drucken vorhanden.');
@@ -983,6 +1204,14 @@ function openExportDialog(format, forcedScope) {
     const selectedLabel = document.getElementById('export-scope-selected-label');
     if (selectedRadio) selectedRadio.disabled = selectedCount === 0;
     if (selectedLabel) selectedLabel.classList.toggle('disabled', selectedCount === 0);
+
+    const missingCount = typeof computeMissingItemsReport === 'function' ? computeMissingItemsReport().length : 0;
+    const missingCountEl = document.getElementById('export-missing-count');
+    if (missingCountEl) missingCountEl.textContent = missingCount;
+    const missingRadio = document.getElementById('export-scope-missing');
+    const missingLabel = document.getElementById('export-scope-missing-label');
+    if (missingRadio) missingRadio.disabled = missingCount === 0;
+    if (missingLabel) missingLabel.classList.toggle('disabled', missingCount === 0);
 
     const fmt = format || settings.exportFormat || 'xlsx';
     const fmtInput = dialog.querySelector(`input[name="export-format"][value="${fmt}"]`);
@@ -1049,14 +1278,16 @@ function updateExportSummary() {
         if (filteredRadio) filteredRadio.checked = true;
     }
 
-    const count = scope === 'selected'
-        ? selectedCount
-        : (scope === 'filtered' ? filteredMovies.length : movies.length);
+    const count = scope === 'missing'
+        ? (typeof computeMissingItemsReport === 'function' ? computeMissingItemsReport().length : 0)
+        : (scope === 'selected'
+            ? selectedCount
+            : (scope === 'filtered' ? filteredMovies.length : movies.length));
     const cols = document.querySelectorAll('#export-columns input:checked').length;
     const fmt = (dialog.querySelector('input[name="export-format"]:checked') || {}).value || 'xlsx';
 
     const pdfOpts = document.getElementById('export-pdf-options');
-    if (pdfOpts) pdfOpts.style.display = fmt === 'pdf' ? '' : 'none';
+    if (pdfOpts) pdfOpts.style.display = (fmt === 'pdf' && scope !== 'missing') ? '' : 'none';
 
     const submitBtn = document.getElementById('export-submit-btn');
     if (submitBtn) {
@@ -1064,7 +1295,9 @@ function updateExportSummary() {
     }
 
     const fmtLabel = fmt === 'pdf' ? 'Druck / PDF' : `.${fmt}`;
-    el.textContent = `${count} Filme · ${cols} Spalten · ${fmtLabel}`;
+    el.textContent = scope === 'missing'
+        ? `${count} fehlende Einträge · ${fmtLabel}`
+        : `${count} Filme · ${cols} Spalten · ${fmtLabel}`;
 }
 
 function runExport() {
@@ -1076,6 +1309,23 @@ function runExport() {
     const includePosters = document.getElementById('export-pdf-posters')?.checked !== false;
     const includeTmdbQr = document.getElementById('export-pdf-tmdb-qr')?.checked === true;
     const columnKeys = [...document.querySelectorAll('#export-columns input:checked')].map(cb => cb.value);
+
+    if (scope === 'missing') {
+        try {
+            if (format === 'pdf') {
+                printMissingOnly();
+            } else if (format === 'csv') {
+                exportMissingOnlyCsv();
+            } else {
+                exportMissingOnlyXlsx();
+            }
+            dialog.close();
+        } catch (error) {
+            showToast(`Export-Fehler: ${error.message}`);
+            console.error('Export-Fehler:', error);
+        }
+        return;
+    }
 
     if (columnKeys.length === 0) {
         showToast('Bitte mindestens eine Spalte auswählen.');

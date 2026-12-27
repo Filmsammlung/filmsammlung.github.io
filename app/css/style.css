@@ -1662,6 +1662,12 @@ tr.row-selected {
     .tmdb-link-section,
     .sync-bar-section,
     .bulk-action-bar,
+    .pwa-banners-host,
+    .pwa-banner,
+    .readonly-banner,
+    .spotlight-tutorial-overlay,
+    .spotlight-tutorial-card,
+    nav,
     .modal-overlay,
     #toast,
     .btn,
@@ -1805,13 +1811,18 @@ tr.row-selected {
 
     body.custom-print-active .app-header,
     body.custom-print-active main.container,
-    body.custom-print-active .app-footer {
+    body.custom-print-active .app-footer,
+    body.custom-print-active .pwa-banners-host,
+    body.custom-print-active .spotlight-tutorial-overlay,
+    body.custom-print-active .spotlight-tutorial-card {
         display: none !important;
     }
 
     body.custom-print-active #print-sheet {
         display: block !important;
         width: 100%;
+        max-width: 100% !important;
+        overflow: visible !important;
         color: #111827 !important;
     }
 
@@ -1839,6 +1850,8 @@ tr.row-selected {
 
     .print-sheet-table {
         width: 100%;
+        max-width: 100%;
+        table-layout: auto;
         border-collapse: collapse;
     }
 
@@ -1859,6 +1872,8 @@ tr.row-selected {
         text-align: left;
         vertical-align: top;
         color: #111827;
+        overflow-wrap: anywhere;
+        word-break: break-word;
     }
 
     .print-sheet-table th {
@@ -3146,3 +3161,164 @@ tr.row-selected {
     z-index: 9502;
 }
 
+/* ===== TV-Staffeln (Vorhanden / Fehlend) & Fehlende-Export ===== */
+.missing-export-actions {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
+    margin-bottom: 12px;
+}
+
+.tv-seasons-box {
+    border: 1px solid var(--border);
+    border-radius: 10px;
+    padding: 12px 14px;
+    background: var(--bg);
+}
+
+.tv-seasons-box legend {
+    font-weight: 600;
+    font-size: 0.9rem;
+    padding: 0 6px;
+}
+
+.tv-seasons-controls {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 10px;
+}
+
+.tv-seasons-total-wrap {
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    min-width: 170px;
+    flex: 1 1 180px;
+}
+
+.tv-seasons-total-wrap label {
+    font-size: 0.82rem;
+    font-weight: 600;
+}
+
+.tv-seasons-total-wrap input[type="number"] {
+    max-width: 140px;
+}
+
+.tv-seasons-bulk-btns {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+}
+
+.tv-seasons-chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 6px;
+    margin-top: 6px;
+}
+
+.season-chip {
+    display: inline-flex;
+    align-items: center;
+    justify-content: center;
+    gap: 4px;
+    min-width: 48px;
+    min-height: 36px;
+    padding: 5px 10px;
+    border-radius: 999px;
+    border: 1px solid var(--border);
+    background: var(--surface);
+    color: var(--text);
+    font: inherit;
+    font-size: 0.82rem;
+    font-weight: 700;
+    cursor: pointer;
+    transition: background-color 0.15s ease, border-color 0.15s ease, transform 0.1s ease;
+}
+
+.season-chip:hover:not(:disabled),
+.season-chip:focus-visible:not(:disabled) {
+    border-color: var(--primary);
+    transform: translateY(-1px);
+}
+
+.season-chip:disabled {
+    opacity: 0.65;
+    cursor: default;
+}
+
+.season-chip.owned {
+    background: rgba(22, 163, 74, 0.14);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.4);
+}
+
+.season-chip.missing {
+    background: rgba(220, 38, 38, 0.1);
+    color: #b91c1c;
+    border-color: rgba(220, 38, 38, 0.35);
+}
+
+.tv-seasons-summary {
+    margin-top: 8px;
+    font-size: 0.84rem;
+    line-height: 1.45;
+}
+
+.tv-seasons-detail-section {
+    margin-top: 12px;
+    padding-top: 10px;
+    border-top: 1px solid var(--border);
+}
+
+.tv-seasons-detail-header {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin-bottom: 6px;
+    font-weight: 600;
+    font-size: 0.9rem;
+}
+
+.entry-badge.seasons-owned {
+    background: rgba(22, 163, 74, 0.13);
+    color: #15803d;
+    border-color: rgba(22, 163, 74, 0.3);
+}
+
+.entry-badge.seasons-missing {
+    background: rgba(220, 38, 38, 0.11);
+    color: #b91c1c;
+    border-color: rgba(220, 38, 38, 0.3);
+}
+
+.entry-badge.seasons-complete {
+    background: rgba(16, 185, 129, 0.14);
+    color: #047857;
+    border-color: rgba(16, 185, 129, 0.32);
+}
+
+@media (prefers-color-scheme: dark) {
+    .season-chip.owned,
+    .entry-badge.seasons-owned,
+    .entry-badge.seasons-complete { color: #86efac; }
+    .season-chip.missing,
+    .entry-badge.seasons-missing { color: #fca5a5; }
+}
+
+[data-theme="dark"] .season-chip.owned,
+[data-theme="dark"] .entry-badge.seasons-owned,
+[data-theme="dark"] .entry-badge.seasons-complete { color: #86efac; }
+[data-theme="dark"] .season-chip.missing,
+[data-theme="dark"] .entry-badge.seasons-missing { color: #fca5a5; }
+
+@media print {
+    .missing-export-actions {
+        display: none !important;
+    }
+}

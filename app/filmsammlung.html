@@ -198,6 +198,11 @@
             </div>
             <div id="series-body">
             <p class="hint" style="margin-top:-8px; margin-bottom:12px;" data-i18n="series_hint">Vergleicht deine Filme mit den vollständigen Filmreihen auf TMDB und zeigt fehlende, bereits erschienene Teile.</p>
+            <div class="missing-export-actions">
+                <button type="button" onclick="printMissingOnly()" class="btn btn-small btn-outline" id="missing-export-print-btn" data-i18n="missing_export_print_btn">🖨️ Drucken / PDF (Nur fehlende)</button>
+                <button type="button" onclick="exportMissingOnlyCsv()" class="btn btn-small btn-outline" id="missing-export-csv-btn" data-i18n="missing_export_csv_btn">📄 CSV (Nur fehlende)</button>
+                <button type="button" onclick="exportMissingOnlyXlsx()" class="btn btn-small btn-outline" id="missing-export-xlsx-btn" data-i18n="missing_export_xlsx_btn">📥 Excel .xlsx (Nur fehlende)</button>
+            </div>
             <div id="series-list"></div>
             </div>
         </section>
@@ -502,7 +507,7 @@
 
                 <div class="dialog-field">
                     <label for="edit-media-type" data-i18n="edit_label_media_type">Medientyp</label>
-                    <select id="edit-media-type">
+                    <select id="edit-media-type" onchange="toggleTvSeasonEditorVisibility('edit')">
                         <option value="movie" data-i18n="media_type_movie">Film</option>
                         <option value="tv" data-i18n="media_type_tv">Serie / TV</option>
                         <option value="other" data-i18n="media_type_other">Sonstiges</option>
@@ -544,6 +549,23 @@
                     </select>
                     <p class="hint" data-i18n="edit_shelf_hint">Wähle das Fach, in das die physische Disc gehört.</p>
                 </div>
+
+                <fieldset class="dialog-field full tv-seasons-box" id="edit-tv-seasons-fieldset" style="display:none;">
+                    <legend data-i18n="tv_seasons_legend">📺 TV-Staffeln (Vorhanden / Fehlend)</legend>
+                    <div class="tv-seasons-controls">
+                        <div class="tv-seasons-total-wrap">
+                            <label for="edit-total-seasons" data-i18n="tv_seasons_total_label">Staffeln gesamt (manuell überschreibbar)</label>
+                            <input type="number" id="edit-total-seasons" min="1" max="200" inputmode="numeric" data-i18n-placeholder="tv_seasons_total_placeholder" placeholder="z. B. 5" oninput="onTvTotalSeasonsInput('edit')">
+                        </div>
+                        <div class="tv-seasons-bulk-btns">
+                            <button type="button" class="btn btn-small btn-outline" onclick="setAllTvSeasons('edit', true)" data-i18n="tv_seasons_select_all">Alle auswählen</button>
+                            <button type="button" class="btn btn-small btn-outline" onclick="setAllTvSeasons('edit', false)" data-i18n="tv_seasons_clear">Auswahl leeren</button>
+                        </div>
+                    </div>
+                    <p class="hint" style="margin:4px 0 8px;" data-i18n="tv_seasons_total_hint">Anzahl Staffeln festlegen, um S1, S2, … als vorhanden oder fehlend zu markieren.</p>
+                    <div id="edit-tv-seasons-chips" class="tv-seasons-chips"></div>
+                    <div id="edit-tv-seasons-summary" class="tv-seasons-summary hint"></div>
+                </fieldset>
                 
                 <div class="dialog-field full">
                     <label for="edit-note" data-i18n="edit_label_note">Notiz / eigene Kategorie</label>
@@ -613,7 +635,7 @@
 
                 <div class="dialog-field">
                     <label for="manual-media-type" data-i18n="edit_label_media_type">Medientyp</label>
-                    <select id="manual-media-type">
+                    <select id="manual-media-type" onchange="toggleTvSeasonEditorVisibility('manual')">
                         <option value="movie" data-i18n="media_type_movie">Film</option>
                         <option value="tv" data-i18n="media_type_tv">Serie / TV</option>
                         <option value="other" data-i18n="media_type_other">Sonstiges</option>
@@ -654,6 +676,23 @@
                         <option value="" data-i18n="edit_shelf_none">Nicht zugeordnet</option>
                     </select>
                 </div>
+
+                <fieldset class="dialog-field full tv-seasons-box" id="manual-tv-seasons-fieldset" style="display:none;">
+                    <legend data-i18n="tv_seasons_legend">📺 TV-Staffeln (Vorhanden / Fehlend)</legend>
+                    <div class="tv-seasons-controls">
+                        <div class="tv-seasons-total-wrap">
+                            <label for="manual-total-seasons" data-i18n="tv_seasons_total_label">Staffeln gesamt (manuell überschreibbar)</label>
+                            <input type="number" id="manual-total-seasons" min="1" max="200" inputmode="numeric" data-i18n-placeholder="tv_seasons_total_placeholder" placeholder="z. B. 5" oninput="onTvTotalSeasonsInput('manual')">
+                        </div>
+                        <div class="tv-seasons-bulk-btns">
+                            <button type="button" class="btn btn-small btn-outline" onclick="setAllTvSeasons('manual', true)" data-i18n="tv_seasons_select_all">Alle auswählen</button>
+                            <button type="button" class="btn btn-small btn-outline" onclick="setAllTvSeasons('manual', false)" data-i18n="tv_seasons_clear">Auswahl leeren</button>
+                        </div>
+                    </div>
+                    <p class="hint" style="margin:4px 0 8px;" data-i18n="tv_seasons_total_hint">Anzahl Staffeln festlegen, um S1, S2, … als vorhanden oder fehlend zu markieren.</p>
+                    <div id="manual-tv-seasons-chips" class="tv-seasons-chips"></div>
+                    <div id="manual-tv-seasons-summary" class="tv-seasons-summary hint"></div>
+                </fieldset>
 
                 <div class="dialog-field full">
                     <label for="manual-note" data-i18n="edit_label_note">Notiz / eigene Kategorie</label>
@@ -716,6 +755,7 @@
                         <label class="radio-inline"><input type="radio" name="export-scope" value="all" checked> <span data-i18n="scope_all_movies">Alle Filme</span></label>
                         <label class="radio-inline"><input type="radio" name="export-scope" value="filtered"> <span data-i18n="export_scope_filtered">Nur aktuell gefilterte Filme</span></label>
                         <label class="radio-inline" id="export-scope-selected-label"><input type="radio" name="export-scope" value="selected" id="export-scope-selected"> <span data-i18n="export_scope_selected">Nur ausgewählte Filme</span> (<span id="export-selected-count">0</span>)</label>
+                        <label class="radio-inline" id="export-scope-missing-label"><input type="radio" name="export-scope" value="missing" id="export-scope-missing"> <span data-i18n="export_scope_missing">Nur fehlende Teile / Staffeln</span> (<span id="export-missing-count">0</span>)</label>
                     </fieldset>
                     <fieldset>
                         <legend><label for="export-dialog-sort" data-i18n="export_legend_sort">Sortierung</label></legend>
