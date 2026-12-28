@@ -269,10 +269,11 @@ function cleanInviteFromLocationUrl() {
     } catch (e) {}
 }
 
-function buildInviteLink(code) {
+function buildInviteLink(code, options = {}) {
     const cleanCode = parseInviteInput(code) || String(code || '').trim();
     if (!cleanCode) return `${INVITE_APP_LINK_ORIGIN}/invite`;
-    return `${INVITE_APP_LINK_ORIGIN}/invite/${encodeURIComponent(cleanCode)}`;
+    const base = `${INVITE_APP_LINK_ORIGIN}/invite/${encodeURIComponent(cleanCode)}`;
+    return options && options.unlimited ? `${base}?expires=unlimited` : base;
 }
 
 async function copyInviteText(text, toastMsg) {

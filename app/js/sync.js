@@ -1123,13 +1123,20 @@ function renderGroupsDialogHtml(container, activeGroup, members, invites, option
 
         let adminSection = '';
         if (isAdmin) {
+            const isLastInvUnlimited = lastCreatedInvite ? isInviteRecordUnlimited(lastCreatedInvite) : false;
+            const lastInvDurationText = lastCreatedInvite
+                ? (isLastInvUnlimited
+                    ? syncTr('grp_inv_unlimited_duration', 'Unbegrenzter Zeitraum')
+                    : syncTr('grp_invite_valid_until', 'Gültig bis {date}', { date: new Date(Number(lastCreatedInvite.expiresAt)).toLocaleDateString(langLocale) }))
+                : '';
             const inviteLink = lastCreatedInvite && lastCreatedInvite.groupId === activeGroup.id
-                ? buildInviteLink(lastCreatedInvite.inviteCode)
+                ? buildInviteLink(lastCreatedInvite.inviteCode, { unlimited: isLastInvUnlimited })
                 : '';
             const inviteBox = lastCreatedInvite && lastCreatedInvite.groupId === activeGroup.id ? `
                 <div class="recovery-box">
                     <div><b>${escapeHtml(syncTr('grp_invite_created_title', 'Einladung erstellt ({role}):', { role: syncRoleLabel(lastCreatedInvite.defaultRole) }))}</b></div>
-                    <div class="hint" style="margin-top:2px;">${escapeHtml(syncTr('grp_invite_code_label', '8-stelliger Code:'))}</div>
+                    <div class="hint" style="margin-top:2px;">${escapeHtml(lastInvDurationText)}</div>
+                    <div class="hint" style="margin-top:4px;">${escapeHtml(syncTr('grp_invite_code_label', '8-stelliger Code:'))}</div>
                     <div class="code-copy-row">
                         <code>${escapeHtml(lastCreatedInvite.inviteCode)}</code>
                         <button type="button" class="btn btn-small btn-primary" data-invite-action="copy-code" data-invite-value="${escapeHtml(lastCreatedInvite.inviteCode)}" onclick="handleInviteActionClick(this)">${escapeHtml(syncTr('grp_btn_copy_code', '📋 Code'))}</button>
@@ -1149,20 +1156,21 @@ function renderGroupsDialogHtml(container, activeGroup, members, invites, option
                    </div>`
                 : (invites.length
                     ? `<div class="invite-list">${invites.map(inv => {
-                        const metaText = inv.expiresAt
-                            ? syncTr('grp_invite_meta', ' · Genutzt: {uses}{max} · Gültig bis {date}', {
-                                uses: inv.uses,
-                                max: inv.maxUses ? `/${inv.maxUses}` : '',
-                                date: new Date(inv.expiresAt).toLocaleDateString(langLocale)
-                            })
-                            : syncTr('grp_invite_meta_unlimited', ' · Genutzt: {uses}{max} · Unbegrenzter Zeitraum', {
+                        const isInvUnlimited = isInviteRecordUnlimited(inv);
+                        const metaText = isInvUnlimited
+                            ? syncTr('grp_invite_meta_unlimited', ' · Genutzt: {uses}{max} · Unbegrenzter Zeitraum', {
                                 uses: inv.uses,
                                 max: inv.maxUses ? `/${inv.maxUses}` : ''
+                            })
+                            : syncTr('grp_invite_meta', ' · Genutzt: {uses}{max} · Gültig bis {date}', {
+                                uses: inv.uses,
+                                max: inv.maxUses ? `/${inv.maxUses}` : '',
+                                date: new Date(Number(inv.expiresAt)).toLocaleDateString(langLocale)
                             });
                         const resolvedCode = inv.inviteCode
                             || (lastCreatedInvite && lastCreatedInvite.groupId === activeGroup.id && lastCreatedInvite.inviteId === inv.id ? lastCreatedInvite.inviteCode : '')
                             || '';
-                        const resolvedLink = resolvedCode ? buildInviteLink(resolvedCode) : '';
+                        const resolvedLink = resolvedCode ? buildInviteLink(resolvedCode, { unlimited: isInvUnlimited }) : '';
                         const labelForConfirm = resolvedCode || syncRoleLabel(inv.defaultRole);
                         const codeSection = resolvedCode
                             ? `<div class="invite-card-codes">
@@ -1460,10 +1468,18 @@ function switchToLocalMode() {
     syncCloudNow({ silent: true });
 }
 
+function isInviteRecordUnlimited(inv) {
+    if (!inv || typeof inv !== 'object') return false;
+    if (inv.unlimited === true) return true;
+    if (inv.expiresAt === null || inv.expiresAt === undefined || inv.expiresAt === '') return true;
+    const ts = Number(inv.expiresAt);
+    return !Number.isFinite(ts) || ts <= 0;
+}
+
 async function createGroupInvite(groupId) {
     const defaultRole = document.getElementById('inv-role')?.value || 'viewer';
     const hoursSelectVal = document.getElementById('inv-hours')?.value || '168';
-    const isUnlimited = hoursSelectVal === 'unlimited';
+    const isUnlimited = hoursSelectVal === 'unlimited' || hoursSelectVal === 'never';
     let expiresHours = null;
     if (!isUnlimited) {
         if (hoursSelectVal === 'custom') {
@@ -1480,8 +1496,21 @@ async function createGroupInvite(groupId) {
             method: 'POST',
             body: { defaultRole, expiresHours, unlimited: isUnlimited, maxUses }
         });
-        lastCreatedInvite = { groupId, ...inv };
-        showToast(syncTr('grp_toast_invite_created', 'Einladungscode erstellt.'));
+        const serverReturnedExpiry = inv.expiresAt !== null && inv.expiresAt !== undefined && inv.expiresAt !== ''
+            && Number.isFinite(Number(inv.expiresAt)) && Number(inv.expiresAt) > 0;
+        const normalizedExpiry = serverReturnedExpiry ? Number(inv.expiresAt) : null;
+        lastCreatedInvite = {
+            groupId,
+            ...inv,
+            inviteId: inv.inviteId || inv.id || null,
+            expiresAt: normalizedExpiry,
+            unlimited: !serverReturnedExpiry || inv.unlimited === true
+        };
+        if (isUnlimited && serverReturnedExpiry) {
+            showToast(syncTr('grp_toast_invite_unlimited_unsupported', 'Hinweis: Der Server hat ein Ablaufdatum gesetzt – Cloudflare Worker muss aktualisiert werden.'));
+        } else {
+            showToast(syncTr('grp_toast_invite_created', 'Einladungscode erstellt.'));
+        }
         await refreshGroupsDialog();
     } catch (e) {
         showToast(e.message);
