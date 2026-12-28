@@ -90,9 +90,9 @@ const I18N_DICT = {
         th_actions: 'Aktionen',
         empty_movies_row: 'Noch keine Filme hinzugefügt. Gib Titel oben ein oder importiere eine Datei.',
 
-        series_section_title: '🎞️ Fehlende Teile von Filmreihen',
+        series_section_title: '🎞️ Fehlende Filmreihen-Teile & TV-Staffeln',
         series_scan_btn: '🔄 Filmreihen prüfen / aktualisieren',
-        series_hint: 'Vergleicht deine Filme mit den vollständigen Filmreihen auf TMDB und zeigt fehlende, bereits erschienene Teile.',
+        series_hint: 'Vergleicht deine Filme mit den vollständigen Filmreihen auf TMDB und zeigt fehlende Teile sowie fehlende TV-Staffeln.',
 
         terminal_title: '🖥️ Request/Response-Terminal',
         btn_copy: '📋 Kopieren',
@@ -180,6 +180,18 @@ const I18N_DICT = {
         footer_privacy: 'Datenschutzerklärung',
         footer_delete_account: 'Konto löschen',
         footer_legal_aria: 'Rechtliche Hinweise',
+
+        drawer_menu_open: 'Menü öffnen',
+        drawer_menu_close: 'Menü schliessen',
+        drawer_label: 'Hauptmenü',
+        drawer_lang_section: 'Sprache / Language',
+        drawer_lang_group_label: 'Sprache wählen',
+        drawer_nav_section: 'Navigation',
+        drawer_nav_collection: 'Filme / Sammlung',
+        drawer_nav_missing: 'Fehlende Teile',
+        drawer_nav_settings: 'Einstellungen',
+        drawer_nav_account: 'Konto & Gruppen',
+        drawer_footer_package: 'Paket',
 
         edit_title_heading: 'Eintrag bearbeiten',
         edit_label_title: 'Titel *',
@@ -453,11 +465,12 @@ const I18N_DICT = {
         trigger_no_matches: 'Keine Treffer für „{query}“.',
 
         series_part_label: 'Teil {num}: {title}',
-        series_all_complete_count: '✅ Alle erkannten Filmreihen in deiner Sammlung sind vollständig. ({count} {noun} geprüft)',
+        series_all_complete_count: '✅ Alle erkannten Filmreihen und konfigurierten TV-Serien in deiner Sammlung sind vollständig. ({count} {noun} geprüft)',
+        series_all_complete_tv_only: '✅ Alle konfigurierten TV-Serien in deiner Sammlung sind vollständig. ({count} Serien geprüft)',
         series_noun_one: 'Reihe',
         series_noun_many: 'Reihen',
         series_none_detected: 'Noch keine Filmreihen erkannt. Klicke auf „🔄 Filmreihen prüfen / aktualisieren“, um bestehende Filme mit TMDB abzugleichen.',
-        series_all_complete: 'Alle erkannten Filmreihen in deiner Sammlung sind vollständig.',
+        series_all_complete: 'Alle erkannten Filmreihen und konfigurierten TV-Serien in deiner Sammlung sind vollständig.',
         series_add_part_btn: '➕ Hinzufügen',
         series_upcoming_label: 'Noch nicht erschienen:',
         series_progress_badge: '{owned} von {released} Teilen vorhanden',
@@ -479,11 +492,18 @@ const I18N_DICT = {
         tv_seasons_detail_heading: 'Staffeln (Vorhanden / Fehlend)',
         tv_seasons_toggle_title: 'Staffel {num} als vorhanden/fehlend umschalten',
         tv_seasons_edit_btn: '✏️ Staffeln bearbeiten',
+        tv_seasons_range_placeholder: 'z. B. 1-3, 6',
+        tv_seasons_range_apply: 'Übernehmen',
+        tv_seasons_range_applied: 'Staffeln übernommen: {list}',
+        tv_seasons_range_invalid: 'Bitte gültige Staffeln eingeben (z. B. 1-3, 6).',
+        tv_seasons_loading_tmdb: 'Lade Staffelanzahl von TMDB…',
 
         export_col_total_seasons: 'Staffeln gesamt',
         export_col_owned_seasons: 'Vorhandene Staffeln',
         export_col_missing_seasons: 'Fehlende Staffeln',
         export_scope_missing: 'Nur fehlende Teile / Staffeln',
+        export_missing_fixed_cols_note: 'Exportiert feste Spalten: Typ, Titel / Reihe, Vorhanden, Fehlend, Gesamt (CSV: UTF-8 BOM, Komma-getrennt / RFC 4180).',
+        export_btn_print_pdf: '🖨️ Drucken / Als PDF speichern',
 
         missing_export_print_btn: '🖨️ Drucken / PDF (Nur fehlende)',
         missing_export_csv_btn: '📄 CSV (Nur fehlende)',
@@ -623,7 +643,12 @@ const I18N_DICT = {
         grp_link_copied: 'Einladungs-Link kopiert',
         grp_invite_meta: ' · Genutzt: {uses}{max} · Gültig bis {date}',
         grp_invite_meta_unlimited: ' · Genutzt: {uses}{max} · Unbegrenzter Zeitraum',
-        grp_btn_revoke: 'Widerrufen',
+        grp_btn_revoke: 'Löschen / Widerrufen',
+        grp_btn_delete_invite: '🗑️ Löschen',
+        grp_confirm_revoke_invite: 'Einladung ({label}) wirklich dauerhaft löschen / widerrufen? Danach kann sie nicht mehr verwendet werden.',
+        grp_invite_legacy_no_code: 'Ältere Einladung ohne gespeicherten Code (kann noch gelöscht werden).',
+        grp_invites_load_error: 'Offene Einladungen konnten nicht geladen werden: {error}',
+        grp_invites_load_error_generic: 'Unbekannter Netzwerk- oder Serverfehler.',
         grp_no_open_invites: 'Keine offenen Einladungen.',
         grp_rename_placeholder: 'Gruppenname',
         grp_btn_rename: 'Umbenennen',
@@ -631,9 +656,16 @@ const I18N_DICT = {
         grp_create_invite_legend: '🔗 Einladungscode erstellen',
         grp_inv_role_label: 'Standard-Rolle',
         grp_inv_hours_label: 'Gültigkeit',
-        grp_inv_24h: '24 Stunden',
+        grp_inv_1h: '1 Stunde',
+        grp_inv_6h: '6 Stunden',
+        grp_inv_24h: '24 Stunden (1 Tag)',
+        grp_inv_3d: '3 Tage',
         grp_inv_7d: '7 Tage',
-        grp_inv_30d: '30 Tage',
+        grp_inv_14d: '14 Tage',
+        grp_inv_30d: '30 Tage (1 Monat)',
+        grp_inv_90d: '90 Tage (3 Monate)',
+        grp_inv_custom_hours: 'Eigene Stunden…',
+        grp_inv_custom_hours_placeholder: 'Stunden (z. B. 48)',
         grp_inv_unlimited_duration: 'Unbegrenzter Zeitraum',
         grp_inv_max_label: 'Max. Nutzungen',
         grp_inv_unlimited: 'Unbegrenzt',
@@ -863,9 +895,9 @@ const I18N_DICT = {
         th_actions: 'Actions',
         empty_movies_row: 'No movies added yet. Enter titles above or import a file.',
 
-        series_section_title: '🎞️ Missing Series Parts',
+        series_section_title: '🎞️ Missing Movie Parts & TV Seasons',
         series_scan_btn: '🔄 Check / Refresh series',
-        series_hint: 'Compares your movies against complete collections on TMDB and highlights missing released entries.',
+        series_hint: 'Compares your movies against complete collections on TMDB and shows missing movie installments and missing TV seasons.',
 
         terminal_title: '🖥️ Request/Response Terminal',
         btn_copy: '📋 Copy',
@@ -953,6 +985,18 @@ const I18N_DICT = {
         footer_privacy: 'Privacy Policy',
         footer_delete_account: 'Delete Account',
         footer_legal_aria: 'Legal information',
+
+        drawer_menu_open: 'Open menu',
+        drawer_menu_close: 'Close menu',
+        drawer_label: 'Main menu',
+        drawer_lang_section: 'Language / Sprache',
+        drawer_lang_group_label: 'Choose language',
+        drawer_nav_section: 'Navigation',
+        drawer_nav_collection: 'Movies / Collection',
+        drawer_nav_missing: 'Missing Parts',
+        drawer_nav_settings: 'Settings',
+        drawer_nav_account: 'Account & Groups',
+        drawer_footer_package: 'Package',
 
         edit_title_heading: 'Edit Entry',
         edit_label_title: 'Title *',
@@ -1226,11 +1270,12 @@ const I18N_DICT = {
         trigger_no_matches: 'No matches for "{query}".',
 
         series_part_label: 'Part {num}: {title}',
-        series_all_complete_count: '✅ All detected movie series in your collection are complete. ({count} {noun} checked)',
+        series_all_complete_count: '✅ All detected movie series and configured TV series in your collection are complete. ({count} {noun} checked)',
+        series_all_complete_tv_only: '✅ All configured TV series in your collection are complete. ({count} TV series checked)',
         series_noun_one: 'series',
         series_noun_many: 'series',
         series_none_detected: 'No movie series detected yet. Click "🔄 Check / Refresh series" to match existing movies with TMDB.',
-        series_all_complete: 'All detected movie series in your collection are complete.',
+        series_all_complete: 'All detected movie series and configured TV series in your collection are complete.',
         series_add_part_btn: '➕ Add',
         series_upcoming_label: 'Not released yet:',
         series_progress_badge: '{owned} of {released} parts owned',
@@ -1252,11 +1297,18 @@ const I18N_DICT = {
         tv_seasons_detail_heading: 'Seasons (Owned / Missing)',
         tv_seasons_toggle_title: 'Toggle season {num} owned/missing',
         tv_seasons_edit_btn: '✏️ Edit seasons',
+        tv_seasons_range_placeholder: 'e.g. 1-3, 6',
+        tv_seasons_range_apply: 'Apply',
+        tv_seasons_range_applied: 'Applied seasons: {list}',
+        tv_seasons_range_invalid: 'Please enter valid seasons (e.g. 1-3, 6).',
+        tv_seasons_loading_tmdb: 'Loading season count from TMDB…',
 
         export_col_total_seasons: 'Total Seasons',
         export_col_owned_seasons: 'Owned Seasons',
         export_col_missing_seasons: 'Missing Seasons',
         export_scope_missing: 'Missing parts / seasons only',
+        export_missing_fixed_cols_note: 'Exports fixed columns: Type, Title / Series, Owned, Missing, Total (CSV: UTF-8 BOM, comma-delimited / RFC 4180).',
+        export_btn_print_pdf: '🖨️ Print / Save as PDF',
 
         missing_export_print_btn: '🖨️ Print / Save as PDF (Missing Only)',
         missing_export_csv_btn: '📄 Export CSV (Missing Only)',
@@ -1396,7 +1448,12 @@ const I18N_DICT = {
         grp_link_copied: 'Invite link copied',
         grp_invite_meta: ' · Used: {uses}{max} · Valid until {date}',
         grp_invite_meta_unlimited: ' · Used: {uses}{max} · Unlimited duration',
-        grp_btn_revoke: 'Revoke',
+        grp_btn_revoke: 'Delete / Revoke',
+        grp_btn_delete_invite: '🗑️ Delete',
+        grp_confirm_revoke_invite: 'Permanently delete / revoke invite ({label})? It can no longer be used afterward.',
+        grp_invite_legacy_no_code: 'Legacy invite without stored code (can still be deleted).',
+        grp_invites_load_error: 'Could not load open invites: {error}',
+        grp_invites_load_error_generic: 'Unknown network or server error.',
         grp_no_open_invites: 'No open invites.',
         grp_rename_placeholder: 'Group name',
         grp_btn_rename: 'Rename',
@@ -1404,9 +1461,16 @@ const I18N_DICT = {
         grp_create_invite_legend: '🔗 Create invite code',
         grp_inv_role_label: 'Default role',
         grp_inv_hours_label: 'Validity',
-        grp_inv_24h: '24 hours',
+        grp_inv_1h: '1 hour',
+        grp_inv_6h: '6 hours',
+        grp_inv_24h: '24 hours (1 day)',
+        grp_inv_3d: '3 days',
         grp_inv_7d: '7 days',
-        grp_inv_30d: '30 days',
+        grp_inv_14d: '14 days',
+        grp_inv_30d: '30 days (1 month)',
+        grp_inv_90d: '90 days (3 months)',
+        grp_inv_custom_hours: 'Custom hours…',
+        grp_inv_custom_hours_placeholder: 'Hours (e.g. 48)',
         grp_inv_unlimited_duration: 'Unlimited duration',
         grp_inv_max_label: 'Max uses',
         grp_inv_unlimited: 'Unlimited',
@@ -1650,6 +1714,23 @@ function applyTranslations(langOverride) {
         const langSelect = document.getElementById('language-select');
         if (langSelect && langSelect.value !== lang) {
             langSelect.value = lang;
+        }
+        const drawerDe = document.getElementById('drawer-lang-de-ch');
+        const drawerEn = document.getElementById('drawer-lang-en');
+        if (drawerDe) {
+            drawerDe.classList.toggle('active', lang === 'de-CH');
+            drawerDe.setAttribute('aria-pressed', lang === 'de-CH' ? 'true' : 'false');
+        }
+        if (drawerEn) {
+            drawerEn.classList.toggle('active', lang === 'en');
+            drawerEn.setAttribute('aria-pressed', lang === 'en' ? 'true' : 'false');
+        }
+        const menuBtn = document.getElementById('app-menu-btn');
+        if (menuBtn && document.body && document.body.classList) {
+            const isOpen = document.body.classList.contains('drawer-open');
+            const labelKey = isOpen ? 'drawer_menu_close' : 'drawer_menu_open';
+            const labelVal = table[labelKey] ?? I18N_DICT[DEFAULT_LANG][labelKey];
+            if (labelVal) menuBtn.setAttribute('aria-label', labelVal);
         }
     } catch (e) {}
 

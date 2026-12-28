@@ -974,6 +974,9 @@ window.onNativePrintFinished = cleanupCustomPrint;
 window.addEventListener('afterprint', cleanupCustomPrint);
 
 function printMovies(scope, sortValue, columnKeys, groupBy, includePosters, includeTmdbQr) {
+    if (scope === 'missing') {
+        return printMissingOnly();
+    }
     const source = getExportSourceMovies(scope);
     if (source.length === 0) {
         throw new Error('Keine Filme für die ausgewählte Option vorhanden.');
@@ -1017,6 +1020,9 @@ function printMovies(scope, sortValue, columnKeys, groupBy, includePosters, incl
 }
 
 function exportMovies(format, scope, sortValue, columnKeys) {
+    if (scope === 'missing') {
+        return format === 'csv' ? exportMissingOnlyCsv() : exportMissingOnlyXlsx();
+    }
     const source = getExportSourceMovies(scope);
     const list = sortMoviesForExport(source, sortValue);
     const columns = EXPORT_COLUMNS.filter(c => columnKeys.includes(c.key));
@@ -1210,16 +1216,22 @@ function openExportDialog(format, forcedScope) {
     if (missingCountEl) missingCountEl.textContent = missingCount;
     const missingRadio = document.getElementById('export-scope-missing');
     const missingLabel = document.getElementById('export-scope-missing-label');
-    if (missingRadio) missingRadio.disabled = missingCount === 0;
-    if (missingLabel) missingLabel.classList.toggle('disabled', missingCount === 0);
+    if (missingRadio) missingRadio.disabled = false;
+    if (missingLabel) {
+        missingLabel.classList.remove('disabled');
+        missingLabel.classList.toggle('empty-scope', missingCount === 0);
+    }
 
     const fmt = format || settings.exportFormat || 'xlsx';
     const fmtInput = dialog.querySelector(`input[name="export-format"][value="${fmt}"]`);
     if (fmtInput) fmtInput.checked = true;
 
     let targetScope = forcedScope || settings.exportScope || 'all';
-    if (!forcedScope && fmt === 'pdf') {
+    if (!forcedScope && fmt === 'pdf' && targetScope !== 'missing') {
         targetScope = selectedCount > 0 ? 'selected' : 'filtered';
+    }
+    if (!forcedScope && targetScope === 'missing' && missingCount === 0) {
+        targetScope = fmt === 'pdf' ? 'filtered' : 'all';
     }
     if (targetScope === 'selected' && selectedCount === 0) {
         targetScope = 'filtered';
@@ -1228,14 +1240,18 @@ function openExportDialog(format, forcedScope) {
     if (scopeInput) scopeInput.checked = true;
 
     const sortSelect = document.getElementById('export-dialog-sort');
-    const validSorts = ['title-asc', 'year-desc', 'fsk-asc', 'shelf-asc', 'triggers-desc', 'triggers-asc'];
+    const validSorts = [
+        'title-asc', 'year-desc', 'fsk-asc', 'fskunknown-asc',
+        'shelf-asc', 'triggers-desc', 'triggers-asc', 'notriggers-asc',
+        'manual-asc', 'noposter-asc'
+    ];
     sortSelect.value = validSorts.includes(settings.exportSortBy) ? settings.exportSortBy : 'title-asc';
 
     const groupSelect = document.getElementById('export-dialog-group');
     if (groupSelect) {
         const uiGroup = document.getElementById('group-by')?.value || '';
         const savedGroup = settings.exportGroupBy !== undefined ? settings.exportGroupBy : uiGroup;
-        groupSelect.value = ['shelf', 'fsk', 'genre'].includes(savedGroup) ? savedGroup : '';
+        groupSelect.value = ['shelf', 'fsk', 'genre', 'status'].includes(savedGroup) ? savedGroup : '';
     }
 
     const posterCheck = document.getElementById('export-pdf-posters');
@@ -1270,7 +1286,27 @@ function updateExportSummary() {
     const el = document.getElementById('export-summary');
     if (!dialog || !el) return;
 
+    const tr = (k, fb) => (typeof t === 'function' ? t(k, fb) : fb);
     const selectedCount = typeof selectedMovies !== 'undefined' ? selectedMovies.size : 0;
+    const missingCount = typeof computeMissingItemsReport === 'function' ? computeMissingItemsReport().length : 0;
+
+    const selectedCountEl = document.getElementById('export-selected-count');
+    if (selectedCountEl) selectedCountEl.textContent = selectedCount;
+    const selectedRadio = document.getElementById('export-scope-selected');
+    const selectedLabel = document.getElementById('export-scope-selected-label');
+    if (selectedRadio) selectedRadio.disabled = selectedCount === 0;
+    if (selectedLabel) selectedLabel.classList.toggle('disabled', selectedCount === 0);
+
+    const missingCountEl = document.getElementById('export-missing-count');
+    if (missingCountEl) missingCountEl.textContent = missingCount;
+    const missingRadio = document.getElementById('export-scope-missing');
+    const missingLabel = document.getElementById('export-scope-missing-label');
+    if (missingRadio) missingRadio.disabled = false;
+    if (missingLabel) {
+        missingLabel.classList.remove('disabled');
+        missingLabel.classList.toggle('empty-scope', missingCount === 0);
+    }
+
     let scope = (dialog.querySelector('input[name="export-scope"]:checked') || {}).value || 'all';
     if (scope === 'selected' && selectedCount === 0) {
         scope = 'filtered';
@@ -1278,24 +1314,44 @@ function updateExportSummary() {
         if (filteredRadio) filteredRadio.checked = true;
     }
 
-    const count = scope === 'missing'
-        ? (typeof computeMissingItemsReport === 'function' ? computeMissingItemsReport().length : 0)
+    const isMissingScope = scope === 'missing';
+    const count = isMissingScope
+        ? missingCount
         : (scope === 'selected'
             ? selectedCount
             : (scope === 'filtered' ? filteredMovies.length : movies.length));
     const cols = document.querySelectorAll('#export-columns input:checked').length;
     const fmt = (dialog.querySelector('input[name="export-format"]:checked') || {}).value || 'xlsx';
 
+    const sortFieldset = document.getElementById('export-sort-fieldset');
+    if (sortFieldset) sortFieldset.style.display = isMissingScope ? 'none' : '';
+    const columnsFieldset = document.getElementById('export-columns-fieldset');
+    if (columnsFieldset) columnsFieldset.style.display = isMissingScope ? 'none' : '';
     const pdfOpts = document.getElementById('export-pdf-options');
-    if (pdfOpts) pdfOpts.style.display = (fmt === 'pdf' && scope !== 'missing') ? '' : 'none';
+    if (pdfOpts) pdfOpts.style.display = (fmt === 'pdf' && !isMissingScope) ? '' : 'none';
+    const missingNote = document.getElementById('export-missing-note');
+    if (missingNote) {
+        if (isMissingScope) {
+            missingNote.textContent = missingCount === 0
+                ? tr('missing_export_empty_toast', 'Keine fehlenden Filmreihen-Teile oder TV-Staffeln vorhanden.')
+                : tr('export_missing_fixed_cols_note', 'Exportiert feste Spalten: Typ, Titel / Reihe, Vorhanden, Fehlend, Gesamt (CSV: UTF-8 BOM, Komma-getrennt / RFC 4180).');
+            missingNote.style.display = '';
+        } else {
+            missingNote.textContent = '';
+            missingNote.style.display = 'none';
+        }
+    }
 
     const submitBtn = document.getElementById('export-submit-btn');
     if (submitBtn) {
-        submitBtn.textContent = fmt === 'pdf' ? '🖨️ Drucken / Als PDF speichern' : '⬇️ Herunterladen';
+        submitBtn.textContent = fmt === 'pdf'
+            ? tr('export_btn_print_pdf', '🖨️ Drucken / Als PDF speichern')
+            : tr('btn_download', '⬇️ Herunterladen');
+        submitBtn.disabled = count === 0;
     }
 
     const fmtLabel = fmt === 'pdf' ? 'Druck / PDF' : `.${fmt}`;
-    el.textContent = scope === 'missing'
+    el.textContent = isMissingScope
         ? `${count} fehlende Einträge · ${fmtLabel}`
         : `${count} Filme · ${cols} Spalten · ${fmtLabel}`;
 }
@@ -1311,15 +1367,26 @@ function runExport() {
     const columnKeys = [...document.querySelectorAll('#export-columns input:checked')].map(cb => cb.value);
 
     if (scope === 'missing') {
+        settings.exportFormat = format;
+        settings.exportScope = 'missing';
+        saveSettings();
+        const scopeSelect = document.getElementById('export-scope-select');
+        if (scopeSelect) scopeSelect.value = 'missing';
+
         try {
+            let exportedCount = 0;
             if (format === 'pdf') {
-                printMissingOnly();
+                exportedCount = printMissingOnly();
             } else if (format === 'csv') {
-                exportMissingOnlyCsv();
+                exportedCount = exportMissingOnlyCsv();
             } else {
-                exportMissingOnlyXlsx();
+                exportedCount = exportMissingOnlyXlsx();
             }
-            dialog.close();
+            if (exportedCount > 0) {
+                dialog.close();
+            } else {
+                updateExportSummary();
+            }
         } catch (error) {
             showToast(`Export-Fehler: ${error.message}`);
             console.error('Export-Fehler:', error);

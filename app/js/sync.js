@@ -1014,6 +1014,7 @@ async function refreshGroupsDialog(options = {}) {
 
         let activeMembers = [];
         let activeInvites = [];
+        let invitesLoadError = null;
         const activeGroup = syncGroupsCache.find(g => g.id === syncState.activeGroupId);
 
         if (activeGroup) {
@@ -1025,8 +1026,15 @@ async function refreshGroupsDialog(options = {}) {
             activeMembers = memRes.members || [];
 
             if (activeGroup.role === 'head' || activeGroup.role === 'co_head') {
-                const invRes = await syncApi(`/groups/${encodeURIComponent(activeGroup.id)}/invites`);
-                activeInvites = invRes.invites || [];
+                try {
+                    const invRes = await syncApi(`/groups/${encodeURIComponent(activeGroup.id)}/invites`);
+                    activeInvites = Array.isArray(invRes && invRes.invites) ? invRes.invites : [];
+                } catch (invErr) {
+                    activeInvites = [];
+                    invitesLoadError = (invErr && invErr.message)
+                        ? String(invErr.message)
+                        : syncTr('grp_invites_load_error_generic', 'Unbekannter Netzwerk- oder Serverfehler.');
+                }
                 await loadGroupShares(activeGroup.id);
             } else {
                 groupSharesCache = [];
@@ -1042,7 +1050,8 @@ async function refreshGroupsDialog(options = {}) {
         applyRolePermissionsUI();
         renderGroupsDialogHtml(body, activeGroup, activeMembers, activeInvites, {
             ...options,
-            preservedInput
+            preservedInput,
+            invitesLoadError
         });
     } catch (e) {
         body.innerHTML = `
@@ -1123,37 +1132,63 @@ function renderGroupsDialogHtml(container, activeGroup, members, invites, option
                     <div class="hint" style="margin-top:2px;">${escapeHtml(syncTr('grp_invite_code_label', '8-stelliger Code:'))}</div>
                     <div class="code-copy-row">
                         <code>${escapeHtml(lastCreatedInvite.inviteCode)}</code>
-                        <button type="button" onclick="copyTextToClipboard('${escapeHtml(lastCreatedInvite.inviteCode)}', syncTr('grp_code_copied', '8-stelliger Code kopiert'))" class="btn btn-small btn-primary">${escapeHtml(syncTr('grp_btn_copy_code', '📋 Code'))}</button>
+                        <button type="button" class="btn btn-small btn-primary" data-invite-action="copy-code" data-invite-value="${escapeHtml(lastCreatedInvite.inviteCode)}" onclick="handleInviteActionClick(this)">${escapeHtml(syncTr('grp_btn_copy_code', '📋 Code'))}</button>
                     </div>
                     <div class="hint" style="margin-top:4px;">${escapeHtml(syncTr('grp_invite_link_label', 'Einladungs-Link:'))}</div>
                     <div class="code-copy-row">
                         <code>${escapeHtml(inviteLink)}</code>
-                        <button type="button" onclick="copyTextToClipboard('${escapeHtml(inviteLink)}', syncTr('grp_link_copied', 'Einladungs-Link kopiert'))" class="btn btn-small btn-outline">${escapeHtml(syncTr('grp_btn_copy_link', '🔗 Link'))}</button>
+                        <button type="button" class="btn btn-small btn-outline" data-invite-action="copy-link" data-invite-value="${escapeHtml(inviteLink)}" onclick="handleInviteActionClick(this)">${escapeHtml(syncTr('grp_btn_copy_link', '🔗 Link'))}</button>
                     </div>
                 </div>` : '';
 
-            const openInvites = invites.length
-                ? invites.map(inv => {
-                    const metaText = inv.expiresAt
-                        ? syncTr('grp_invite_meta', ' · Genutzt: {uses}{max} · Gültig bis {date}', {
-                            uses: inv.uses,
-                            max: inv.maxUses ? `/${inv.maxUses}` : '',
-                            date: new Date(inv.expiresAt).toLocaleDateString(langLocale)
-                        })
-                        : syncTr('grp_invite_meta_unlimited', ' · Genutzt: {uses}{max} · Unbegrenzter Zeitraum', {
-                            uses: inv.uses,
-                            max: inv.maxUses ? `/${inv.maxUses}` : ''
-                        });
-                    return `
-                    <div class="invite-row">
-                        <div>
-                            <span class="role-badge role-${escapeHtml(inv.defaultRole)}">${escapeHtml(syncRoleLabel(inv.defaultRole))}</span>
-                            <span class="hint">${escapeHtml(metaText)}</span>
-                        </div>
-                        <button type="button" onclick="revokeGroupInvite('${escapeHtml(activeGroup.id)}', '${escapeHtml(inv.id)}')" class="btn btn-small btn-outline">${escapeHtml(syncTr('grp_btn_revoke', 'Widerrufen'))}</button>
-                    </div>`;
-                }).join('')
-                : `<p class="hint">${escapeHtml(syncTr('grp_no_open_invites', 'Keine offenen Einladungen.'))}</p>`;
+            const invitesLoadError = options && options.invitesLoadError ? String(options.invitesLoadError) : '';
+            const openInvites = invitesLoadError
+                ? `<div class="invite-error-box">
+                        <span>${escapeHtml(syncTr('grp_invites_load_error', 'Offene Einladungen konnten nicht geladen werden: {error}', { error: invitesLoadError }))}</span>
+                        <button type="button" onclick="refreshGroupsDialog()" class="btn btn-small btn-outline">${escapeHtml(syncTr('grp_btn_retry', 'Erneut versuchen'))}</button>
+                   </div>`
+                : (invites.length
+                    ? `<div class="invite-list">${invites.map(inv => {
+                        const metaText = inv.expiresAt
+                            ? syncTr('grp_invite_meta', ' · Genutzt: {uses}{max} · Gültig bis {date}', {
+                                uses: inv.uses,
+                                max: inv.maxUses ? `/${inv.maxUses}` : '',
+                                date: new Date(inv.expiresAt).toLocaleDateString(langLocale)
+                            })
+                            : syncTr('grp_invite_meta_unlimited', ' · Genutzt: {uses}{max} · Unbegrenzter Zeitraum', {
+                                uses: inv.uses,
+                                max: inv.maxUses ? `/${inv.maxUses}` : ''
+                            });
+                        const resolvedCode = inv.inviteCode
+                            || (lastCreatedInvite && lastCreatedInvite.groupId === activeGroup.id && lastCreatedInvite.inviteId === inv.id ? lastCreatedInvite.inviteCode : '')
+                            || '';
+                        const resolvedLink = resolvedCode ? buildInviteLink(resolvedCode) : '';
+                        const labelForConfirm = resolvedCode || syncRoleLabel(inv.defaultRole);
+                        const codeSection = resolvedCode
+                            ? `<div class="invite-card-codes">
+                                    <div class="code-copy-row">
+                                        <code>${escapeHtml(resolvedCode)}</code>
+                                        <button type="button" class="btn btn-small btn-outline" data-invite-action="copy-code" data-invite-value="${escapeHtml(resolvedCode)}" onclick="handleInviteActionClick(this)">${escapeHtml(syncTr('grp_btn_copy_code', '📋 Code'))}</button>
+                                    </div>
+                                    <div class="code-copy-row">
+                                        <code>${escapeHtml(resolvedLink)}</code>
+                                        <button type="button" class="btn btn-small btn-outline" data-invite-action="copy-link" data-invite-value="${escapeHtml(resolvedLink)}" onclick="handleInviteActionClick(this)">${escapeHtml(syncTr('grp_btn_copy_link', '🔗 Link'))}</button>
+                                    </div>
+                               </div>`
+                            : `<div class="hint">${escapeHtml(syncTr('grp_invite_legacy_no_code', 'Ältere Einladung ohne gespeicherten Code (kann noch gelöscht werden).'))}</div>`;
+                        return `
+                        <div class="invite-row invite-card">
+                            <div class="invite-card-head">
+                                <div class="invite-card-meta">
+                                    <span class="role-badge role-${escapeHtml(inv.defaultRole)}">${escapeHtml(syncRoleLabel(inv.defaultRole))}</span>
+                                    <span class="hint">${escapeHtml(metaText)}</span>
+                                </div>
+                                <button type="button" class="btn btn-small btn-danger" data-invite-action="revoke" data-group-id="${escapeHtml(activeGroup.id)}" data-invite-id="${escapeHtml(inv.id)}" data-invite-label="${escapeHtml(labelForConfirm)}" onclick="handleInviteActionClick(this)">${escapeHtml(syncTr('grp_btn_delete_invite', '🗑️ Löschen'))}</button>
+                            </div>
+                            ${codeSection}
+                        </div>`;
+                    }).join('')}</div>`
+                    : `<p class="hint">${escapeHtml(syncTr('grp_no_open_invites', 'Keine offenen Einladungen.'))}</p>`);
 
             const headActions = isHead ? `
                 <div class="form-row" style="margin-top:10px; border-top:1px solid var(--border); padding-top:10px;">
@@ -1178,19 +1213,19 @@ function renderGroupsDialogHtml(container, activeGroup, members, invites, option
                             <label for="inv-hours">${escapeHtml(syncTr('grp_inv_hours_label', 'Gültigkeit'))}</label>
                             <div style="display:flex; gap:6px; align-items:center;">
                                 <select id="inv-hours" onchange="const custom=document.getElementById('inv-hours-custom'); if(custom) custom.style.display=this.value==='custom'?'block':'none';">
-                                    <option value="1">1 Stunde</option>
-                                    <option value="6">6 Stunden</option>
-                                    <option value="24" selected>24 Stunden (1 Tag)</option>
-                                    <option value="72">3 Tage</option>
-                                    <option value="168">7 Tage</option>
-                                    <option value="336">14 Tage</option>
-                                    <option value="720">30 Tage (1 Monat)</option>
-                                    <option value="2160">90 Tage (3 Monate)</option>
+                                    <option value="1">${escapeHtml(syncTr('grp_inv_1h', '1 Stunde'))}</option>
+                                    <option value="6">${escapeHtml(syncTr('grp_inv_6h', '6 Stunden'))}</option>
+                                    <option value="24" selected>${escapeHtml(syncTr('grp_inv_24h', '24 Stunden (1 Tag)'))}</option>
+                                    <option value="72">${escapeHtml(syncTr('grp_inv_3d', '3 Tage'))}</option>
+                                    <option value="168">${escapeHtml(syncTr('grp_inv_7d', '7 Tage'))}</option>
+                                    <option value="336">${escapeHtml(syncTr('grp_inv_14d', '14 Tage'))}</option>
+                                    <option value="720">${escapeHtml(syncTr('grp_inv_30d', '30 Tage (1 Monat)'))}</option>
+                                    <option value="2160">${escapeHtml(syncTr('grp_inv_90d', '90 Tage (3 Monate)'))}</option>
                                     <option value="unlimited">${escapeHtml(syncTr('grp_inv_unlimited_duration', 'Unbegrenzter Zeitraum'))}</option>
-                                    <option value="custom">Eigene Stunden…</option>
+                                    <option value="custom">${escapeHtml(syncTr('grp_inv_custom_hours', 'Eigene Stunden…'))}</option>
                                 </select>
                             </div>
-                            <input type="number" id="inv-hours-custom" min="1" max="8760" value="48" placeholder="Stunden (z. B. 48)" style="display:none; margin-top:6px;" class="form-input">
+                            <input type="number" id="inv-hours-custom" min="1" max="8760" value="48" placeholder="${escapeHtml(syncTr('grp_inv_custom_hours_placeholder', 'Stunden (z. B. 48)'))}" style="display:none; margin-top:6px;" class="form-input">
                         </div>
                         <div class="dialog-field">
                             <label for="inv-max">${escapeHtml(syncTr('grp_inv_max_label', 'Max. Nutzungen'))}</label>
@@ -1453,9 +1488,29 @@ async function createGroupInvite(groupId) {
     }
 }
 
-async function revokeGroupInvite(groupId, inviteId) {
+function handleInviteActionClick(btn) {
+    if (!btn || !btn.dataset) return;
+    const action = btn.dataset.inviteAction;
+    if (action === 'copy-code') {
+        copyTextToClipboard(btn.dataset.inviteValue || '', syncTr('grp_code_copied', '8-stelliger Code kopiert'));
+    } else if (action === 'copy-link') {
+        copyTextToClipboard(btn.dataset.inviteValue || '', syncTr('grp_link_copied', 'Einladungs-Link kopiert'));
+    } else if (action === 'revoke') {
+        revokeGroupInvite(btn.dataset.groupId || '', btn.dataset.inviteId || '', btn.dataset.inviteLabel || '');
+    }
+}
+
+async function revokeGroupInvite(groupId, inviteId, label = '') {
+    if (!groupId || !inviteId) return;
+    const confirmLabel = label || inviteId.slice(0, 8);
+    if (!confirm(syncTr('grp_confirm_revoke_invite', 'Einladung ({label}) wirklich dauerhaft löschen / widerrufen? Danach kann sie nicht mehr verwendet werden.', { label: confirmLabel }))) {
+        return;
+    }
     try {
         await syncApi(`/groups/${encodeURIComponent(groupId)}/invites/${encodeURIComponent(inviteId)}`, { method: 'DELETE' });
+        if (lastCreatedInvite && lastCreatedInvite.inviteId === inviteId) {
+            lastCreatedInvite = null;
+        }
         showToast(syncTr('grp_toast_invite_revoked', 'Einladung widerrufen.'));
         await refreshGroupsDialog();
     } catch (e) {
@@ -1506,6 +1561,9 @@ async function deleteActiveGroup(groupId, name) {
     if (!confirm(syncTr('grp_confirm_delete', 'Gruppe „{name}“ inklusive aller synchronisierten Filme und Einladungen endgültig vom Server löschen?', { name }))) return;
     try {
         await syncApi(`/groups/${encodeURIComponent(groupId)}`, { method: 'DELETE' });
+        if (lastCreatedInvite && lastCreatedInvite.groupId === groupId) {
+            lastCreatedInvite = null;
+        }
         if (syncState.activeGroupId === groupId) {
             syncState.activeGroupId = null;
             syncState.activeGroupName = null;
@@ -1800,6 +1858,8 @@ async function syncCloudNow(opts = {}) {
                 }
             } else {
                 const { merged, localChanged, cloudChanged } = mergeMovieRecords(lm, cm);
+                if (typeof normalizeMediaType === 'function') merged.mediaType = normalizeMediaType(merged.mediaType || merged.type);
+                if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(merged);
                 merged._syncKey = key;
                 if (cloudChanged) merged._localUpdatedAt = Math.max(Number(lm._localUpdatedAt || 0), Date.now());
                 else if (cm._updatedAt) merged._updatedAt = cm._updatedAt;
@@ -1818,6 +1878,8 @@ async function syncCloudNow(opts = {}) {
             const key = cm._syncKey || computeMovieSyncKey(cm);
             if (!key || localMap.has(key) || pendingSkipDownload.has(key)) continue;
             const downloaded = cloneSyncValue(cm);
+            if (typeof normalizeMediaType === 'function') downloaded.mediaType = normalizeMediaType(downloaded.mediaType || downloaded.type);
+            if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(downloaded);
             downloaded._syncKey = key;
             mergedLocal.push(downloaded);
             downloadedNew++;

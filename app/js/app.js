@@ -14,6 +14,7 @@ let descriptionDialogRequestSeq = 0;
 
 document.addEventListener('DOMContentLoaded', () => {
     loadSettings();
+    if (typeof applyTheme === 'function') applyTheme(settings.theme);
     movies = loadMovies();
     populateGenreFilter();
     populateShelfFilter();
@@ -32,6 +33,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (editForm) editForm.addEventListener('submit', handleEditSubmit);
     const manualForm = document.getElementById('manual-entry-form');
     if (manualForm) manualForm.addEventListener('submit', handleManualEntrySubmit);
+    if (typeof initAppDrawer === 'function') initAppDrawer();
     if (typeof initSync === 'function') initSync();
     if (typeof consumeAndroidPendingTriggerResults === 'function') consumeAndroidPendingTriggerResults();
 });
@@ -274,6 +276,7 @@ async function addMovies() {
         } else {
             renderTable();
             updateStats();
+            renderSeriesSection();
         }
 
         if (unlinkedCount > 0 && firstUnlinkedEntry) {
@@ -962,9 +965,28 @@ function stampMovieEditor(movie, action) {
 }
 
 const tvSeasonDrafts = {
-    edit: { totalSeasons: null, ownedSeasons: null },
-    manual: { totalSeasons: null, ownedSeasons: null }
+    edit: { totalSeasons: null, ownedSeasons: null, totalSeasonsTouched: false, loadingTmdb: false },
+    manual: { totalSeasons: null, ownedSeasons: null, totalSeasonsTouched: false, loadingTmdb: false }
 };
+let editTvSeasonRequestSeq = 0;
+
+function resolveTvTmdbId(movie) {
+    if (!movie || typeof movie !== 'object') return null;
+    if (typeof parseTmdbUrl === 'function' && movie.externalUrl) {
+        const parsed = parseTmdbUrl(movie.externalUrl);
+        if (parsed && parsed.isTmdb && parsed.mediaType === 'tv' && Number.isInteger(parsed.id) && parsed.id > 0) {
+            return parsed.id;
+        }
+    }
+    const mType = typeof normalizeMediaType === 'function'
+        ? normalizeMediaType(movie.mediaType || movie.type)
+        : (movie.mediaType || 'movie');
+    if (mType === 'tv' && movie.id != null && movie.id !== '') {
+        const numId = Number(movie.id);
+        if (Number.isInteger(numId) && numId > 0) return numId;
+    }
+    return null;
+}
 
 function getTvSeasonDraftSummary(prefix) {
     const draft = tvSeasonDrafts[prefix] || { totalSeasons: null, ownedSeasons: null };
@@ -1005,7 +1027,9 @@ function renderTvSeasonEditor(prefix) {
     const totalToRender = sum.effectiveTotal;
     if (totalToRender <= 0) {
         chipsEl.innerHTML = '';
-        summaryEl.textContent = tr('tv_seasons_total_hint', 'Anzahl Staffeln festlegen, um S1, S2, … als vorhanden oder fehlend zu markieren.');
+        summaryEl.textContent = draft.loadingTmdb
+            ? tr('tv_seasons_loading_tmdb', 'Lade Staffelanzahl von TMDB…')
+            : tr('tv_seasons_total_hint', 'Anzahl Staffeln festlegen, um S1, S2, … als vorhanden oder fehlend zu markieren.');
         return;
     }
 
@@ -1033,14 +1057,111 @@ function renderTvSeasonEditor(prefix) {
     }
 }
 
-function onTvTotalSeasonsInput(prefix) {
+function syncTvTotalSeasonsDraftFromInput(prefix) {
     const draft = tvSeasonDrafts[prefix];
     const totalInput = document.getElementById(`${prefix}-total-seasons`);
     if (!draft || !totalInput) return;
     draft.totalSeasons = typeof normalizePositiveSeasonInt === 'function'
         ? normalizePositiveSeasonInt(totalInput.value)
         : null;
+}
+
+function onTvTotalSeasonsInput(prefix) {
+    const draft = tvSeasonDrafts[prefix];
+    if (draft) {
+        draft.totalSeasonsTouched = true;
+        draft.loadingTmdb = false;
+    }
+    syncTvTotalSeasonsDraftFromInput(prefix);
     renderTvSeasonEditor(prefix);
+}
+
+function applyTvSeasonRangeInput(prefix) {
+    const draft = tvSeasonDrafts[prefix];
+    const inputEl = document.getElementById(`${prefix}-seasons-range-input`);
+    if (!draft || !inputEl || typeof parseSeasonInputList !== 'function') return;
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb.replace(/\{(\w+)\}/g, (_, n) => vars && vars[n] != null ? vars[n] : ''));
+    const parsed = parseSeasonInputList(inputEl.value);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+        if (typeof showToast === 'function') {
+            showToast(tr('tv_seasons_range_invalid', 'Bitte gültige Staffeln eingeben (z. B. 1-3, 6).'));
+        }
+        return;
+    }
+    draft.ownedSeasons = parsed.slice().sort((a, b) => a - b);
+    inputEl.value = '';
+    renderTvSeasonEditor(prefix);
+    if (typeof showToast === 'function') {
+        showToast(tr('tv_seasons_range_applied', 'Staffeln übernommen: {list}', { list: formatSeasonList(draft.ownedSeasons) }));
+    }
+}
+
+async function autoPopulateTvTotalSeasonsIfMissing(movie, context, options = {}) {
+    if (!movie || typeof getTvDetailsFromTmdb !== 'function') return null;
+    const mType = typeof normalizeMediaType === 'function'
+        ? normalizeMediaType(movie.mediaType || movie.type)
+        : (movie.mediaType || 'movie');
+    if (mType !== 'tv') return null;
+    const existingTotal = typeof normalizePositiveSeasonInt === 'function'
+        ? normalizePositiveSeasonInt(movie.totalSeasons ?? movie.seasonsTotal)
+        : null;
+    if (existingTotal != null) return existingTotal;
+
+    const tvId = resolveTvTmdbId(movie);
+    if (!tvId) return null;
+
+    const reqSeq = options.reqSeq;
+    const movieIndex = options.movieIndex;
+    if (context === 'edit') {
+        tvSeasonDrafts.edit.loadingTmdb = true;
+        renderTvSeasonEditor('edit');
+    }
+
+    try {
+        const details = await getTvDetailsFromTmdb(tvId);
+        const fetchedTotal = details && typeof normalizePositiveSeasonInt === 'function'
+            ? normalizePositiveSeasonInt(details.totalSeasons)
+            : null;
+        if (fetchedTotal != null) {
+            const currentTotal = typeof normalizePositiveSeasonInt === 'function'
+                ? normalizePositiveSeasonInt(movie.totalSeasons ?? movie.seasonsTotal)
+                : null;
+            const isReadOnly = typeof isSyncReadOnly === 'function' && isSyncReadOnly();
+            if (currentTotal == null) {
+                movie.totalSeasons = fetchedTotal;
+                if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(movie);
+                if (!isReadOnly) {
+                    saveMovies(movies);
+                    if (typeof syncOnMoviesUpserted === 'function') {
+                        const prevKey = movie._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(movie) : '');
+                        syncOnMoviesUpserted([movie], prevKey);
+                    }
+                    try {
+                        if (typeof applyFilters === 'function') applyFilters();
+                    } catch (filterErr) {}
+                }
+            }
+            if (context === 'edit' && reqSeq === editTvSeasonRequestSeq && editingMovieIndex === movieIndex && movies[editingMovieIndex] === movie) {
+                tvSeasonDrafts.edit.loadingTmdb = false;
+                if (!tvSeasonDrafts.edit.totalSeasonsTouched && tvSeasonDrafts.edit.totalSeasons == null) {
+                    tvSeasonDrafts.edit.totalSeasons = movie.totalSeasons;
+                }
+                renderTvSeasonEditor('edit');
+            } else if (context === 'details' && reqSeq === descriptionDialogRequestSeq && currentDescriptionMovie === movie) {
+                renderMovieDescriptionDialog(movie, {
+                    ...(currentDescriptionState || options.state || {}),
+                    trailerPlaying: !!(currentDescriptionState && currentDescriptionState.trailerPlaying)
+                });
+            }
+            return fetchedTotal;
+        }
+    } catch (e) {}
+
+    if (context === 'edit' && reqSeq === editTvSeasonRequestSeq && editingMovieIndex === movieIndex && movies[editingMovieIndex] === movie) {
+        tvSeasonDrafts.edit.loadingTmdb = false;
+        renderTvSeasonEditor('edit');
+    }
+    return null;
 }
 
 function toggleTvSeasonChip(prefix, seasonNum) {
@@ -1115,6 +1236,12 @@ function buildDetailTvSeasonsHtml(movie) {
         const summaryLine = sum.isConfigured
             ? `${ownedLabel}: ${sum.ownedSeasons.length > 0 ? formatSeasonList(sum.ownedSeasons) : noneLabel} | ${missingLabel}: ${sum.hasMissing ? formatSeasonList(sum.missingSeasons) : tr('tv_seasons_complete', 'Vollständig')}`
             : tr('tv_seasons_unset_hint', 'Noch nicht konfiguriert – wähle Staffeln aus oder nutze „Alle auswählen“.');
+        const rangeRow = !readOnly
+            ? `<div class="tv-seasons-range-row">
+                    <input type="text" id="detail-seasons-range-input" placeholder="${escapeHtml(tr('tv_seasons_range_placeholder', 'z. B. 1-3, 6'))}" aria-label="${escapeHtml(tr('tv_seasons_range_placeholder', 'z. B. 1-3, 6'))}" onkeydown="if(event.key==='Enter'){event.preventDefault();applyDetailTvSeasonRange();}">
+                    <button type="button" class="btn btn-small btn-outline" onclick="applyDetailTvSeasonRange()">${escapeHtml(tr('tv_seasons_range_apply', 'Übernehmen'))}</button>
+               </div>`
+            : '';
         const bulkBtns = !readOnly
             ? `<div class="tv-seasons-bulk-btns">
                     <button type="button" class="btn btn-small btn-outline" onclick="setAllDetailTvSeasons(true)">${escapeHtml(tr('tv_seasons_select_all', 'Alle auswählen'))}</button>
@@ -1122,6 +1249,7 @@ function buildDetailTvSeasonsHtml(movie) {
                </div>`
             : '';
         bodyHtml = `
+            ${rangeRow}
             <div class="tv-seasons-chips">${chips.join('')}</div>
             <div class="tv-seasons-summary hint">${escapeHtml(summaryLine)}</div>
             ${bulkBtns}
@@ -1138,39 +1266,101 @@ function buildDetailTvSeasonsHtml(movie) {
     `;
 }
 
+function resolveCurrentDescriptionMovie() {
+    if (!currentDescriptionMovie) return null;
+    const directIdx = movies.indexOf(currentDescriptionMovie);
+    if (directIdx >= 0) return movies[directIdx];
+    const targetKey = currentDescriptionMovie._syncKey
+        || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(currentDescriptionMovie) : '');
+    if (targetKey && typeof computeMovieSyncKey === 'function') {
+        const byKey = movies.find(m => m && (m._syncKey || computeMovieSyncKey(m)) === targetKey);
+        if (byKey) {
+            currentDescriptionMovie = byKey;
+            return byKey;
+        }
+    }
+    if (currentDescriptionMovie.localId) {
+        const byLocal = movies.find(m => m && m.localId === currentDescriptionMovie.localId);
+        if (byLocal) {
+            currentDescriptionMovie = byLocal;
+            return byLocal;
+        }
+    }
+    if (currentDescriptionMovie.id != null) {
+        const mType = typeof normalizeMediaType === 'function'
+            ? normalizeMediaType(currentDescriptionMovie.mediaType || currentDescriptionMovie.type)
+            : 'movie';
+        const byId = movies.find(m => m && String(m.id) === String(currentDescriptionMovie.id)
+            && (typeof normalizeMediaType === 'function' ? normalizeMediaType(m.mediaType || m.type) : 'movie') === mType);
+        if (byId) {
+            currentDescriptionMovie = byId;
+            return byId;
+        }
+    }
+    return currentDescriptionMovie;
+}
+
 function toggleDetailTvSeason(seasonNum) {
     if (typeof guardWriteAction === 'function' && !guardWriteAction()) return;
-    if (!currentDescriptionMovie) return;
+    const target = resolveCurrentDescriptionMovie();
+    if (!target) return;
     const clean = typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(seasonNum) : null;
     if (clean === null) return;
-    const prevKey = currentDescriptionMovie._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(currentDescriptionMovie) : '');
-    const set = new Set(Array.isArray(currentDescriptionMovie.ownedSeasons) ? currentDescriptionMovie.ownedSeasons : []);
+    const prevKey = target._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(target) : '');
+    const set = new Set(Array.isArray(target.ownedSeasons) ? target.ownedSeasons : []);
     if (set.has(clean)) set.delete(clean);
     else set.add(clean);
-    currentDescriptionMovie.ownedSeasons = [...set].sort((a, b) => a - b);
-    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(currentDescriptionMovie);
-    if (typeof stampMovieEditor === 'function') stampMovieEditor(currentDescriptionMovie, 'edited');
+    target.ownedSeasons = [...set].sort((a, b) => a - b);
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(target);
+    if (typeof stampMovieEditor === 'function') stampMovieEditor(target, 'edited');
     saveMovies(movies);
-    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([currentDescriptionMovie], prevKey);
+    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([target], prevKey);
     applyFilters();
-    renderMovieDescriptionDialog(currentDescriptionMovie, currentDescriptionState || {});
+    renderMovieDescriptionDialog(target, currentDescriptionState || {});
 }
 
 function setAllDetailTvSeasons(selectAll) {
     if (typeof guardWriteAction === 'function' && !guardWriteAction()) return;
-    if (!currentDescriptionMovie || typeof getTvSeasonSummary !== 'function') return;
-    const sum = getTvSeasonSummary(currentDescriptionMovie);
+    const target = resolveCurrentDescriptionMovie();
+    if (!target || typeof getTvSeasonSummary !== 'function') return;
+    const sum = getTvSeasonSummary(target);
     if (!sum.isTv || sum.effectiveTotal <= 0) return;
-    const prevKey = currentDescriptionMovie._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(currentDescriptionMovie) : '');
-    currentDescriptionMovie.ownedSeasons = selectAll
+    const prevKey = target._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(target) : '');
+    target.ownedSeasons = selectAll
         ? Array.from({ length: sum.effectiveTotal }, (_, idx) => idx + 1)
         : [];
-    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(currentDescriptionMovie);
-    if (typeof stampMovieEditor === 'function') stampMovieEditor(currentDescriptionMovie, 'edited');
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(target);
+    if (typeof stampMovieEditor === 'function') stampMovieEditor(target, 'edited');
     saveMovies(movies);
-    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([currentDescriptionMovie], prevKey);
+    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([target], prevKey);
     applyFilters();
-    renderMovieDescriptionDialog(currentDescriptionMovie, currentDescriptionState || {});
+    renderMovieDescriptionDialog(target, currentDescriptionState || {});
+}
+
+function applyDetailTvSeasonRange() {
+    if (typeof guardWriteAction === 'function' && !guardWriteAction()) return;
+    const target = resolveCurrentDescriptionMovie();
+    const inputEl = document.getElementById('detail-seasons-range-input');
+    if (!target || !inputEl || typeof parseSeasonInputList !== 'function') return;
+    const tr = (k, fb, vars) => (typeof t === 'function' ? t(k, fb, vars) : fb.replace(/\{(\w+)\}/g, (_, n) => vars && vars[n] != null ? vars[n] : ''));
+    const parsed = parseSeasonInputList(inputEl.value);
+    if (!Array.isArray(parsed) || parsed.length === 0) {
+        if (typeof showToast === 'function') {
+            showToast(tr('tv_seasons_range_invalid', 'Bitte gültige Staffeln eingeben (z. B. 1-3, 6).'));
+        }
+        return;
+    }
+    const prevKey = target._syncKey || (typeof computeMovieSyncKey === 'function' ? computeMovieSyncKey(target) : '');
+    target.ownedSeasons = parsed.slice().sort((a, b) => a - b);
+    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(target);
+    if (typeof stampMovieEditor === 'function') stampMovieEditor(target, 'edited');
+    saveMovies(movies);
+    if (typeof syncOnMoviesUpserted === 'function') syncOnMoviesUpserted([target], prevKey);
+    applyFilters();
+    renderMovieDescriptionDialog(target, currentDescriptionState || {});
+    if (typeof showToast === 'function') {
+        showToast(tr('tv_seasons_range_applied', 'Staffeln übernommen: {list}', { list: formatSeasonList(target.ownedSeasons) }));
+    }
 }
 
 function openTvSeasonsEdit(index) {
@@ -1192,18 +1382,28 @@ function editMovie(index) {
     renderEditTitleHint(movie);
     const mediaTypeSelect = document.getElementById('edit-media-type');
     if (mediaTypeSelect) {
-        mediaTypeSelect.value = typeof normalizeMediaType === 'function' ? normalizeMediaType(movie.mediaType) : 'movie';
+        mediaTypeSelect.value = typeof normalizeMediaType === 'function'
+            ? normalizeMediaType(movie.mediaType || movie.type)
+            : 'movie';
     }
     if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(movie);
+    const editReqSeq = ++editTvSeasonRequestSeq;
     tvSeasonDrafts.edit = {
         totalSeasons: typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(movie.totalSeasons) : null,
-        ownedSeasons: Array.isArray(movie.ownedSeasons) ? movie.ownedSeasons.slice() : null
+        ownedSeasons: Array.isArray(movie.ownedSeasons) ? movie.ownedSeasons.slice() : null,
+        totalSeasonsTouched: false,
+        loadingTmdb: false
     };
     const editTotalSeasonsEl = document.getElementById('edit-total-seasons');
     if (editTotalSeasonsEl) {
         editTotalSeasonsEl.value = tvSeasonDrafts.edit.totalSeasons != null ? String(tvSeasonDrafts.edit.totalSeasons) : '';
     }
+    const editRangeEl = document.getElementById('edit-seasons-range-input');
+    if (editRangeEl) editRangeEl.value = '';
     toggleTvSeasonEditorVisibility('edit');
+    if (tvSeasonDrafts.edit.totalSeasons == null) {
+        autoPopulateTvTotalSeasonsIfMissing(movie, 'edit', { reqSeq: editReqSeq, movieIndex: index });
+    }
     document.getElementById('edit-year').value = movie.year || '';
     document.getElementById('edit-fsk').value = (movie.fsk == null || movie.fsk === 'unknown' || movie.fsk === '') ? '' : String(movie.fsk);
     document.getElementById('edit-genres').value = (movie.genres || []).join(', ');
@@ -1340,6 +1540,7 @@ async function handleEditSubmit(event) {
     if (mediaTypeEl) {
         movie.mediaType = typeof normalizeMediaType === 'function' ? normalizeMediaType(mediaTypeEl.value) : mediaTypeEl.value;
     }
+    syncTvTotalSeasonsDraftFromInput('edit');
 
     const year = parseInt(document.getElementById('edit-year').value, 10);
     movie.year = isNaN(year) ? null : year;
@@ -1527,13 +1728,19 @@ async function relinkCurrentEditEntry() {
         }
         tvSeasonDrafts.edit = {
             totalSeasons: typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(movie.totalSeasons) : null,
-            ownedSeasons: Array.isArray(movie.ownedSeasons) ? movie.ownedSeasons.slice() : null
+            ownedSeasons: Array.isArray(movie.ownedSeasons) ? movie.ownedSeasons.slice() : null,
+            totalSeasonsTouched: false,
+            loadingTmdb: false
         };
 
         document.getElementById('edit-title').value = movie.title || '';
         renderEditTitleHint(movie);
         const mtEl = document.getElementById('edit-media-type');
-        if (mtEl) mtEl.value = movie.mediaType || 'movie';
+        if (mtEl) {
+            mtEl.value = typeof normalizeMediaType === 'function'
+                ? normalizeMediaType(movie.mediaType || movie.type)
+                : (movie.mediaType || 'movie');
+        }
         const editTotEl = document.getElementById('edit-total-seasons');
         if (editTotEl) editTotEl.value = tvSeasonDrafts.edit.totalSeasons != null ? String(tvSeasonDrafts.edit.totalSeasons) : '';
         toggleTvSeasonEditorVisibility('edit');
@@ -1574,10 +1781,14 @@ function openManualEntryDialog(prefill = {}) {
     if (mediaEl) mediaEl.value = typeof normalizeMediaType === 'function' ? normalizeMediaType(opts.mediaType) : 'movie';
     tvSeasonDrafts.manual = {
         totalSeasons: typeof normalizePositiveSeasonInt === 'function' ? normalizePositiveSeasonInt(opts.totalSeasons ?? opts.seasonsTotal) : null,
-        ownedSeasons: Array.isArray(opts.ownedSeasons) ? opts.ownedSeasons.slice() : null
+        ownedSeasons: Array.isArray(opts.ownedSeasons) ? opts.ownedSeasons.slice() : null,
+        totalSeasonsTouched: false,
+        loadingTmdb: false
     };
     const manualTotEl = document.getElementById('manual-total-seasons');
     if (manualTotEl) manualTotEl.value = tvSeasonDrafts.manual.totalSeasons != null ? String(tvSeasonDrafts.manual.totalSeasons) : '';
+    const manualRangeEl = document.getElementById('manual-seasons-range-input');
+    if (manualRangeEl) manualRangeEl.value = '';
     toggleTvSeasonEditorVisibility('manual');
     const yearEl = document.getElementById('manual-year');
     if (yearEl) yearEl.value = opts.year || '';
@@ -1666,6 +1877,7 @@ function handleManualEntrySubmit(event) {
         dtddSearchUrl: buildDtddSearchUrl(title),
         source: 'manual'
     });
+    syncTvTotalSeasonsDraftFromInput('manual');
     applyTvSeasonDraftToMovie(entry, 'manual');
     if (typeof stampMovieEditor === 'function') stampMovieEditor(entry, 'added');
 
@@ -2387,6 +2599,13 @@ async function openMovieDescriptionDialog(index, options = {}) {
                 renderMovieDescriptionDialog(movie, { ...state, trailerPlaying: !!(currentDescriptionState && currentDescriptionState.trailerPlaying) });
             }
         })());
+    }
+
+    const movieMediaType = typeof normalizeMediaType === 'function'
+        ? normalizeMediaType(movie.mediaType || movie.type)
+        : (movie.mediaType || 'movie');
+    if (movieMediaType === 'tv' && (movie.totalSeasons == null && movie.seasonsTotal == null)) {
+        tasks.push(autoPopulateTvTotalSeasonsIfMissing(movie, 'details', { reqSeq: requestSeq, state }));
     }
 
     if (tasks.length > 0) {
@@ -3891,22 +4110,34 @@ function renderSeriesSection() {
     if (exportMissingCountEl) exportMissingCountEl.textContent = totalMissingEntries;
 
     if (totalMissingEntries === 0) {
+        const configuredTvCount = typeof getTvSeasonSummary === 'function'
+            ? movies.filter(m => {
+                if (!m) return false;
+                const sum = getTvSeasonSummary(m);
+                return sum.isTv && sum.isConfigured;
+            }).length
+            : 0;
         let msg;
         if (status.length > 0) {
-            const noun = status.length === 1
+            const totalChecked = status.length + configuredTvCount;
+            const noun = totalChecked === 1
                 ? (typeof t === 'function' ? t('series_noun_one', 'Reihe') : 'Reihe')
                 : (typeof t === 'function' ? t('series_noun_many', 'Reihen') : 'Reihen');
             msg = typeof t === 'function'
-                ? t('series_all_complete_count', '✅ Alle erkannten Filmreihen in deiner Sammlung sind vollständig. ({count} {noun} geprüft)', { count: status.length, noun })
-                : `✅ Alle erkannten Filmreihen in deiner Sammlung sind vollständig. (${status.length} ${noun} geprüft)`;
+                ? t('series_all_complete_count', '✅ Alle erkannten Filmreihen und konfigurierten TV-Serien in deiner Sammlung sind vollständig. ({count} {noun} geprüft)', { count: totalChecked, noun })
+                : `✅ Alle erkannten Filmreihen und konfigurierten TV-Serien in deiner Sammlung sind vollständig. (${totalChecked} ${noun} geprüft)`;
+        } else if (configuredTvCount > 0) {
+            msg = typeof t === 'function'
+                ? t('series_all_complete_tv_only', '✅ Alle konfigurierten TV-Serien in deiner Sammlung sind vollständig. ({count} Serien geprüft)', { count: configuredTvCount })
+                : `✅ Alle konfigurierten TV-Serien in deiner Sammlung sind vollständig. (${configuredTvCount} Serien geprüft)`;
         } else if (movies.length > 0) {
             msg = typeof t === 'function'
                 ? t('series_none_detected', 'Noch keine Filmreihen erkannt. Klicke auf „🔄 Filmreihen prüfen / aktualisieren“, um bestehende Filme mit TMDB abzugleichen.')
                 : 'Noch keine Filmreihen erkannt. Klicke auf „🔄 Filmreihen prüfen / aktualisieren“, um bestehende Filme mit TMDB abzugleichen.';
         } else {
             msg = typeof t === 'function'
-                ? t('series_all_complete', 'Alle erkannten Filmreihen in deiner Sammlung sind vollständig.')
-                : 'Alle erkannten Filmreihen in deiner Sammlung sind vollständig.';
+                ? t('series_all_complete', 'Alle erkannten Filmreihen und konfigurierten TV-Serien in deiner Sammlung sind vollständig.')
+                : 'Alle erkannten Filmreihen und konfigurierten TV-Serien in deiner Sammlung sind vollständig.';
         }
         listEl.innerHTML = `<div class="series-empty">${escapeHtml(msg)}</div>`;
         return;
@@ -4035,8 +4266,10 @@ async function scanSeriesImpl() {
 
         hideProgress();
         applyFilters();
-        const missingCount = computeSeriesStatus().filter(s => s.missing.length).length;
-        showToast(`${ids.length} Filmreihen geprüft – ${missingCount} mit fehlenden Teilen.`);
+        const missingMovieCount = computeSeriesStatus().filter(s => s.missing.length).length;
+        const missingTvCount = computeMissingTvSeries().length;
+        const missingTotal = missingMovieCount + missingTvCount;
+        showToast(`${ids.length} Filmreihen geprüft – ${missingTotal} Einträge mit fehlenden Teilen/Staffeln (${missingMovieCount} Filmreihen, ${missingTvCount} TV-Serien).`);
     } catch (e) {
         hideProgress();
         showToast(`Fehler bei der Filmreihen-Prüfung: ${e.message}`);
@@ -4958,4 +5191,217 @@ window.startSpotlightTutorial = startSpotlightTutorial;
 window.restartSpotlightTutorial = restartSpotlightTutorial;
 window.skipSpotlightTutorial = skipSpotlightTutorial;
 window.maybeStartOnboardingTutorial = maybeStartOnboardingTutorial;
+
+// =====================================================================
+// Slide-Over Navigation Drawer (Portal Aesthetic)
+// =====================================================================
+
+let appDrawerActiveTarget = 'collection';
+let appDrawerInitialized = false;
+
+function getAppDrawerFocusableElements(drawer) {
+    if (!drawer || typeof drawer.querySelectorAll !== 'function') return [];
+    const nodes = drawer.querySelectorAll('button:not([disabled]), a[href], [tabindex]:not([tabindex="-1"])');
+    return Array.from(nodes).filter(el => el && !el.hidden && (el.style ? el.style.display !== 'none' : true));
+}
+
+function setActiveDrawerTarget(target) {
+    const clean = String(target || 'collection');
+    appDrawerActiveTarget = clean;
+    const links = document.querySelectorAll('#app-drawer [data-drawer-target]');
+    links.forEach(el => {
+        if (!el || typeof el.getAttribute !== 'function') return;
+        const isCurrent = el.getAttribute('data-drawer-target') === clean;
+        if (isCurrent) {
+            el.setAttribute('aria-current', 'page');
+            if (el.classList) el.classList.add('active');
+        } else {
+            el.removeAttribute('aria-current');
+            if (el.classList) el.classList.remove('active');
+        }
+    });
+}
+
+function setAppDrawerOpen(open, options = {}) {
+    const isOpen = Boolean(open);
+    const drawer = document.getElementById('app-drawer');
+    const backdrop = document.getElementById('app-drawer-backdrop');
+    const menuBtn = document.getElementById('app-menu-btn');
+    const closeBtn = document.getElementById('app-drawer-close');
+    const restoreFocus = options.restoreFocus !== false;
+
+    if (document.body && document.body.classList) {
+        document.body.classList.toggle('drawer-open', isOpen);
+    }
+    if (menuBtn) {
+        menuBtn.setAttribute('aria-expanded', String(isOpen));
+        const label = typeof t === 'function'
+            ? t(isOpen ? 'drawer_menu_close' : 'drawer_menu_open', isOpen ? 'Menü schliessen' : 'Menü öffnen')
+            : (isOpen ? 'Menü schliessen' : 'Menü öffnen');
+        menuBtn.setAttribute('aria-label', label);
+    }
+    if (drawer) {
+        drawer.setAttribute('aria-hidden', String(!isOpen));
+    }
+    if (backdrop) {
+        backdrop.setAttribute('aria-hidden', String(!isOpen));
+    }
+
+    if (isOpen && closeBtn && typeof closeBtn.focus === 'function') {
+        try { closeBtn.focus(); } catch (e) {}
+    } else if (!isOpen && restoreFocus && menuBtn && typeof menuBtn.focus === 'function') {
+        try { menuBtn.focus(); } catch (e) {}
+    }
+}
+
+function toggleAppDrawer() {
+    const isOpen = Boolean(document.body && document.body.classList && document.body.classList.contains('drawer-open'));
+    setAppDrawerOpen(!isOpen);
+}
+
+function scrollToDrawerDestination(el) {
+    if (!el) return;
+    if (typeof el.scrollIntoView === 'function') {
+        try {
+            el.scrollIntoView({ behavior: 'smooth', block: 'start' });
+        } catch (e) {
+            el.scrollIntoView();
+        }
+    }
+}
+
+function drawerNavigate(target) {
+    const dest = String(target || 'collection');
+    setActiveDrawerTarget(dest);
+    setAppDrawerOpen(false, { restoreFocus: false });
+
+    if (dest === 'collection') {
+        if (typeof toggleMovieList === 'function') {
+            const movieBody = document.getElementById('movie-list-body');
+            if (movieBody && movieBody.style && movieBody.style.display === 'none') {
+                toggleMovieList(false);
+            }
+        }
+        const section = document.getElementById('movie-list-section') || document.querySelector('.table-section');
+        scrollToDrawerDestination(section);
+        return true;
+    }
+
+    if (dest === 'missing') {
+        if (typeof toggleSeriesSection === 'function') {
+            toggleSeriesSection(false);
+        }
+        const section = document.getElementById('series-section');
+        scrollToDrawerDestination(section);
+        return true;
+    }
+
+    if (dest === 'account') {
+        if (typeof toggleSyncSection === 'function') {
+            toggleSyncSection(true);
+        }
+        const section = document.getElementById('sync-bar');
+        scrollToDrawerDestination(section);
+        return true;
+    }
+
+    if (dest === 'settings') {
+        const settingsContent = document.getElementById('settings-content');
+        if (settingsContent && settingsContent.style && settingsContent.style.display === 'none') {
+            if (typeof toggleSettings === 'function') {
+                toggleSettings();
+            } else {
+                settingsContent.style.display = 'block';
+                const icon = document.getElementById('settings-toggle-icon');
+                if (icon) icon.textContent = '▲';
+            }
+        }
+        const section = document.getElementById('settings-section') || document.querySelector('.settings-section');
+        scrollToDrawerDestination(section);
+        return true;
+    }
+
+    return false;
+}
+
+function updateAppMenuScrollState() {
+    const menuBtn = document.getElementById('app-menu-btn');
+    if (!menuBtn || !menuBtn.classList) return;
+    const rawY = (typeof window !== 'undefined' && typeof window.scrollY === 'number')
+        ? window.scrollY
+        : (typeof window !== 'undefined' && typeof window.pageYOffset === 'number')
+            ? window.pageYOffset
+            : (document.documentElement && typeof document.documentElement.scrollTop === 'number')
+                ? document.documentElement.scrollTop
+                : 0;
+    menuBtn.classList.toggle('is-scrolled', rawY > 16);
+}
+
+function initAppDrawer() {
+    if (appDrawerInitialized) return;
+    const drawer = document.getElementById('app-drawer');
+    const backdrop = document.getElementById('app-drawer-backdrop');
+    if (!drawer && !backdrop) return;
+    appDrawerInitialized = true;
+
+    if (backdrop && typeof backdrop.addEventListener === 'function') {
+        backdrop.addEventListener('click', () => setAppDrawerOpen(false));
+    }
+
+    if (typeof window !== 'undefined' && typeof window.addEventListener === 'function') {
+        window.addEventListener('scroll', updateAppMenuScrollState, { passive: true });
+    }
+
+    if (typeof document.addEventListener === 'function') {
+        document.addEventListener('keydown', (e) => {
+            if (!e) return;
+            const isOpen = Boolean(document.body && document.body.classList && document.body.classList.contains('drawer-open'));
+            if (!isOpen) return;
+
+            if (e.key === 'Escape') {
+                if (typeof e.preventDefault === 'function') e.preventDefault();
+                setAppDrawerOpen(false);
+                return;
+            }
+
+            if (e.key === 'Tab' && drawer) {
+                const focusables = getAppDrawerFocusableElements(drawer);
+                if (!focusables.length) return;
+                const first = focusables[0];
+                const last = focusables[focusables.length - 1];
+                if (e.shiftKey && document.activeElement === first) {
+                    if (typeof e.preventDefault === 'function') e.preventDefault();
+                    if (typeof last.focus === 'function') last.focus();
+                } else if (!e.shiftKey && document.activeElement === last) {
+                    if (typeof e.preventDefault === 'function') e.preventDefault();
+                    if (typeof first.focus === 'function') first.focus();
+                }
+            }
+        });
+    }
+
+    setActiveDrawerTarget(appDrawerActiveTarget);
+    setAppDrawerOpen(false, { restoreFocus: false });
+    updateAppMenuScrollState();
+
+    const currentLang = typeof getAppLanguage === 'function' ? getAppLanguage() : 'de-CH';
+    const drawerDe = document.getElementById('drawer-lang-de-ch');
+    const drawerEn = document.getElementById('drawer-lang-en');
+    if (drawerDe) {
+        drawerDe.classList.toggle('active', currentLang === 'de-CH');
+        drawerDe.setAttribute('aria-pressed', currentLang === 'de-CH' ? 'true' : 'false');
+    }
+    if (drawerEn) {
+        drawerEn.classList.toggle('active', currentLang === 'en');
+        drawerEn.setAttribute('aria-pressed', currentLang === 'en' ? 'true' : 'false');
+    }
+}
+
+window.setAppDrawerOpen = setAppDrawerOpen;
+window.toggleAppDrawer = toggleAppDrawer;
+window.drawerNavigate = drawerNavigate;
+window.setActiveDrawerTarget = setActiveDrawerTarget;
+window.updateAppMenuScrollState = updateAppMenuScrollState;
+window.initAppDrawer = initAppDrawer;
+
 

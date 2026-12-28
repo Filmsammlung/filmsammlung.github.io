@@ -127,9 +127,29 @@ function sanitizeExternalUrl(rawUrl) {
 }
 
 function normalizeMediaType(rawType) {
-    const val = String(rawType || '').trim().toLowerCase();
-    if (val === 'tv' || val === 'series' || val === 'serie' || val === 'tv_series') return 'tv';
-    if (val === 'other' || val === 'sonstiges') return 'other';
+    const val = String(rawType || '').trim().toLowerCase().replace(/\s+/g, ' ');
+    if (
+        val === 'tv' ||
+        val === 'series' ||
+        val === 'serie' ||
+        val === 'tv_series' ||
+        val === 'tv-series' ||
+        val === 'tv series' ||
+        val === 'tv-serie' ||
+        val === 'tv serie' ||
+        val === 'tv_show' ||
+        val === 'tv-show' ||
+        val === 'tv show' ||
+        val === 'show' ||
+        val === 'serie / tv' ||
+        val === 'serie/tv' ||
+        val === 'tv / serie' ||
+        val === 'tv/serie' ||
+        val === 'fernsehserie' ||
+        val === 'miniserie' ||
+        val === 'miniseries'
+    ) return 'tv';
+    if (val === 'other' || val === 'sonstiges' || val === 'sonstige') return 'other';
     return 'movie';
 }
 
@@ -256,7 +276,7 @@ function parseSeasonInputList(rawVal) {
 
 function normalizeTvSeasonData(movie) {
     if (!movie || typeof movie !== 'object') return movie;
-    const mediaType = normalizeMediaType(movie.mediaType);
+    const mediaType = normalizeMediaType(movie.mediaType || movie.type);
     const rawTotal = movie.totalSeasons !== undefined && movie.totalSeasons !== null && movie.totalSeasons !== ''
         ? movie.totalSeasons
         : movie.seasonsTotal;
@@ -293,7 +313,7 @@ function formatSeasonList(nums) {
 }
 
 function getTvSeasonSummary(movie) {
-    if (!movie || normalizeMediaType(movie.mediaType) !== 'tv') {
+    if (!movie || normalizeMediaType(movie.mediaType || movie.type) !== 'tv') {
         return {
             isTv: false,
             totalSeasons: null,
@@ -1607,7 +1627,7 @@ function loadMovies() {
             movies.forEach(m => {
                 if (!m || typeof m !== 'object') return;
                 if (m.status === 'loading') m.status = 'pending';
-                m.mediaType = normalizeMediaType(m.mediaType);
+                m.mediaType = normalizeMediaType(m.mediaType || m.type);
                 if (m.posterUrl) m.posterUrl = sanitizeExternalUrl(m.posterUrl);
                 if (m.externalUrl) m.externalUrl = sanitizeExternalUrl(m.externalUrl);
                 normalizeTvSeasonData(m);
@@ -1683,20 +1703,83 @@ function showToast(message, options = {}) {
     }, durationMs);
 }
 
+let themeMediaQueryListenerBound = false;
+
+function getResolvedTheme(theme) {
+    const mode = (theme === 'light' || theme === 'dark') ? theme : 'auto';
+    const prefersDark = !!(window.matchMedia && window.matchMedia('(prefers-color-scheme: dark)').matches);
+    return {
+        mode,
+        resolved: mode === 'auto' ? (prefersDark ? 'dark' : 'light') : mode
+    };
+}
+
 function applyTheme(theme) {
     const root = document.documentElement;
+    const body = document.body;
+    const { mode, resolved } = getResolvedTheme(theme);
 
-    if (theme === 'light') {
-        root.style.colorScheme = 'light';
-        root.classList.remove('dark-mode');
-    } else if (theme === 'dark') {
-        root.style.colorScheme = 'dark';
-        root.classList.add('dark-mode');
-    } else {
-        root.style.colorScheme = '';
-        root.classList.remove('dark-mode');
+    if (root) {
+        if (mode === 'auto') {
+            root.removeAttribute('data-theme');
+            root.style.colorScheme = 'light dark';
+        } else {
+            root.setAttribute('data-theme', mode);
+            root.style.colorScheme = mode;
+        }
+        root.classList.toggle('dark-mode', resolved === 'dark');
+        root.classList.toggle('light-mode', resolved === 'light');
+    }
+
+    if (body) {
+        if (mode === 'auto') {
+            body.removeAttribute('data-theme');
+            body.style.colorScheme = 'light dark';
+        } else {
+            body.setAttribute('data-theme', mode);
+            body.style.colorScheme = mode;
+        }
+        body.classList.toggle('dark-mode', resolved === 'dark');
+        body.classList.toggle('light-mode', resolved === 'light');
+    }
+
+    const themeMeta = document.getElementById('meta-theme-color') || document.querySelector('meta[name="theme-color"]');
+    if (themeMeta) {
+        themeMeta.setAttribute('content', resolved === 'dark' ? '#0f172a' : '#dc2626');
+    }
+
+    const statusBarMeta = document.getElementById('meta-apple-status-bar') || document.querySelector('meta[name="apple-mobile-web-app-status-bar-style"]');
+    if (statusBarMeta) {
+        statusBarMeta.setAttribute('content', resolved === 'dark' ? 'black' : 'default');
+    }
+
+    const themeSelect = document.getElementById('theme-select');
+    if (themeSelect && themeSelect.value !== mode) {
+        themeSelect.value = mode;
+    }
+
+    if (!themeMediaQueryListenerBound && window.matchMedia) {
+        themeMediaQueryListenerBound = true;
+        const mq = window.matchMedia('(prefers-color-scheme: dark)');
+        const onSystemThemeChange = () => {
+            if (!settings.theme || settings.theme === 'auto') {
+                applyTheme('auto');
+            }
+        };
+        if (typeof mq.addEventListener === 'function') {
+            mq.addEventListener('change', onSystemThemeChange);
+        } else if (typeof mq.addListener === 'function') {
+            mq.addListener(onSystemThemeChange);
+        }
     }
 }
+
+window.addEventListener('storage', (e) => {
+    if (e && e.key === STORAGE_KEY_SETTINGS) {
+        loadSettings();
+        applyTheme(settings.theme);
+    }
+});
 
 document.addEventListener('DOMContentLoaded', () => {
     loadSettings();

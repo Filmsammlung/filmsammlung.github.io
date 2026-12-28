@@ -6,8 +6,10 @@ Funktionsuebersicht der unter `/app/` installierbaren Haupt-WebApp (`filmsammlun
 
 ## 1. Installierbare WebApp & Onboarding
 
-- **Isolierte App-PWA (`/app/`):** Eigenstaendiges Manifest (`id: "/app/"`, `start_url: "/app/"`, `scope: "/app/"`, `theme_color: "#dc2626"`, `background_color: "#0f172a"`) und eigener Service Worker (`filmsammlung-app-v26` + Bild-Cache `filmsammlung-images-v2` fuer bis zu `600` Poster) inklusive Offline-Pre-Cache von `zxing_reader.wasm` (`958'792` Bytes, SHA-256 `98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1`); 3-Wege-Spiegelung `root` -> `app/src/main/assets/` und `github-pages/app/`.
-- **Zweisprachigkeit (`de-CH` / `en`):** Sprachauswahl beim ersten Start und jederzeit in den Einstellungen umschaltbar; Schweizer Hochdeutsch konsequent mit `ss`.
+- **Isolierte App-PWA (`/app/`):** Eigenstaendiges Manifest (`id: "/app/"`, `start_url: "/app/"`, `scope: "/app/"`, `theme_color: "#dc2626"`, `background_color: "#0f172a"`) und eigener Service Worker (`filmsammlung-app-v27` + Bild-Cache `filmsammlung-images-v2` fuer bis zu `600` Poster) inklusive Offline-Pre-Cache von `zxing_reader.wasm` (`958'792` Bytes, SHA-256 `98354cd653ca45dd875673c34ab4b0e995672f3eda758d6ab79a1ed8b77811f1`); 3-Wege-Spiegelung `root` -> `repos/filmsammlung-app/` und `github-pages/app/`.
+- **Apple-/iOS-PWA-Haertung & Design-Umschalter:** `xlsx.full.min.js` (930 KB) verzoegert am Dokumentende geladen fuer schnelleren First Paint; Service Worker mit `ignoreSearch`-Fallback, 4,5-s-Timeout-Fallback fuer langsame Mobilnetze, Redirect-Unwrapping (`unwrapRedirected`) und `5xx`-Fallback. Pre-Paint-Theme-Bootstrap (`filmsammlung_settings_v1`) und `applyTheme()` steuern `auto` / `light` / `dark` konsistent ueber `data-theme`, `.dark-mode`/`.light-mode`, `color-scheme`, Safari-Formularfarben (`-webkit-text-fill-color`), `theme-color`/`apple-mobile-web-app-status-bar-style` sowie Toast-Farben (`--toast-bg`, `--toast-text`, `--toast-border`) inkl. Live-`matchMedia`- und Cross-Tab-`storage`-Sync.
+- **Zweisprachigkeit (`de-CH` / `en`):** Sprachauswahl beim ersten Start, im Navigationsmenue und jederzeit in den Einstellungen umschaltbar; Schweizer Hochdeutsch konsequent mit `ss`.
+- **Slide-over-Navigationsmenue (`#app-drawer`):** Portal-konformes Seitenmenue mit dauerhaft erreichbarer, beim Scrollen leicht transparenter Menue-Schaltflaeche (`#app-menu-btn`, `position: fixed`, `.is-scrolled` mit `backdrop-filter: blur` und Theme-Anpassung), sicherem Randabstand (`env(safe-area-inset-*)`), Theme-Paritaet (`auto`/`light`/`dark`), Sprachumschalter (`Deutsch (CH)` / `English`), Fokus-/Escape-/Backdrop-Unterstuetzung, Direktspruengen in der Reihenfolge **Filme / Sammlung**, **Fehlende Teile**, **Einstellungen** und **Konto & Gruppen** sowie Footer (`com.filmsammlung.chvklm`, `filmsammlung@bluewin.ch`). Suche, Genre-Filter und Sortierung verbleiben bewusst in der Katalog-Werkzeugleiste (`.filter-section`).
 - **Interaktives Tutorial:** 6-Schritte-Spotlight-Einfuehrung beim Erststart fuer Suche, Hinzufuegen, Scanner, Filter, Mehrfachauswahl und Sync.
 
 ---
@@ -20,7 +22,8 @@ Funktionsuebersicht der unter `/app/` installierbaren Haupt-WebApp (`filmsammlun
   - FSK-Filter-Chips, Status-Filter (`manual`, `missing_poster`, `tv`, `linked`, `fsk_unknown`, `no_triggers`, `triggers_missing`), Genre- und Regal-Filter sowie Ausblenden einzelner Trigger-Kategorien.
   - Gruppierung nach Regal-Fach, Genre, Jahr, FSK oder Medientyp; Sortierung nach Hinzufuegedatum, Titel, Jahr, Bewertung oder FSK.
 - **Sammlungs-Werkzeuge:**
-  - **Fehlende Serienteile:** Prueft verknuepfte TMDB-Filmreihen (`belongs_to_collection`) und bietet fehlende Teile zum Hinzufuegen an.
+  - **TV-Staffel-Verwaltung (`totalSeasons` / `ownedSeasons`):** Automatische Uebernahme von `number_of_seasons` von TMDB (ohne manuelle Ueberschreibungen oder explizites `ownedSeasons: []` zu ueberschreiben), interaktive `S1..Sn`-Chips, Bereichs-/Listeneingabe (z. B. `1-3, 6`), `Alle auswaehlen` / `Auswahl leeren` sowie `Vorhanden`-/`Fehlend`-Badges in Bearbeiten- und Detailansicht.
+  - **Fehlende Filmreihen-Teile & TV-Staffeln:** Prueft verknuepfte TMDB-Filmreihen (`belongs_to_collection`) und zeigt fehlende Teile sowie fehlende konfigurierte TV-Staffeln gemeinsam im Abschnitt `#series-section` (inkl. Zaehler und Sofort-Hinzufuegen fuer Filmreihen).
   - **Zufallsfilm-Picker:** Waehlt aus der aktuell gefilterten Ansicht zufaellig einen passenden Titel aus.
   - **Massenbearbeitung (`#bulk-action-bar`):** Mehrere Titel markieren und gebuendelt einem Regal-Fach zuweisen (inkl. neuem Fach), FSK setzen, Notizen anhaengen/ersetzen, Triggerwarnungen neu laden oder direkt als Auswahl drucken.
 
@@ -53,9 +56,10 @@ Funktionsuebersicht der unter `/app/` installierbaren Haupt-WebApp (`filmsammlun
 - **Lokaler Speicher (`localStorage`):** Vollstaendige Offline-Nutzung inklusive automatischem lokalem Snapshot-Backup (`filmsammlung_local_backup_v1`).
 - **Cloud-Gruppen & Freigaben (`https://filmsammlung-db.luca-mathias.workers.dev` + D1):**
   - Konto mit Benutzername/Passwort, 20-stelligem Wiederherstellungscode und Selbstbedienungs-Loeschung; serverseitige Encryption at Rest (`AES-GCM`), `HMAC-SHA256`-Indexes und `PBKDF2`-Passwort-Hashes.
-  - Rollenmodell (`head`, `co_head`, `editor`, `viewer`), sparsames Versions-Polling, Offline-Warteschlange fuer Loeschungen, konfigurierbare Einladungslinks und widerrufbare oeffentliche Share-Links (`/share/?token=...`).
+  - Rollenmodell (`head`, `co_head`, `editor`, `viewer`), sparsames Versions-Polling, Offline-Warteschlange fuer Loeschungen, konfigurierbare Einladungslinks (inkl. `Unbegrenzter Zeitraum` / `expires_at = NULL`), **Eigentuemer-Einladungsverwaltung** (verschluesseltes `code_enc`-Listing offener Codes/Links, `Code`/`Link` kopieren via `data-invite-action`, lokalisierte Gueltigkeitsoptionen, Legacy-Hinweise ohne Code sowie Bestaetigung und Widerruf/`DELETE`) und widerrufbare oeffentliche Share-Links (`/share/?token=...`).
 - **Export, Import & Druck:**
-  - **XLSX- & CSV-Export/-Import** (SheetJS) mit vorheriger Dry-Run-Vorschau.
+  - **XLSX- & CSV-Export/-Import** (SheetJS) mit vorheriger Dry-Run-Vorschau und sicherem Merge (`totalSeasons` / `ownedSeasons` bleiben erhalten).
+  - **Nur-fehlende Exporte (Filmreihen & TV-Staffeln):** Direkter Export und Druck von fehlenden Filmreihen-Teilen und fehlenden TV-Staffeln als **Drucken / PDF (`printMissingOnly()`)**, **CSV UTF-8 mit BOM nach RFC 4180 (`exportMissingOnlyCsv()`)** und **Excel `.xlsx` (`exportMissingOnlyXlsx()`)**.
   - **JSON-Sicherung v2** mit Dry-Run-Wiederherstellungsvorschau (`Ersetzen` oder `Zusammenfuehren`).
   - **Druckbare Regal-Listen** mit optionalen Postern und offline generierten TMDB-QR-Codes.
   - Optionales Entwickler-Terminal fuer Request-/Response-Protokolle.

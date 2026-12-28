@@ -1,7 +1,7 @@
 // Service Worker for /app/ PWA (scope: /app/)
 // Never caches sw.js itself. Keeps image cache separate from versioned app-shell cache.
 const IMAGE_CACHE = 'filmsammlung-images-v2';
-const APP_CACHE = 'filmsammlung-app-v26';
+const APP_CACHE = 'filmsammlung-app-v27';
 const IMAGE_MAX_ENTRIES = 600;
 const APP_SHELL = [
     './',
@@ -141,24 +141,52 @@ async function cacheFirstAppAsset(req) {
     }
 }
 
-// App shell: network-first (bypassing HTTP cache), offline fallback to cached shell
+async function matchNavFallback(cache, req) {
+    return (await cache.match(req))
+        || (await cache.match(req, { ignoreSearch: true }))
+        || (await cache.match('./index.html', { ignoreSearch: true }))
+        || (await cache.match('./filmsammlung.html', { ignoreSearch: true }))
+        || (await cache.match('./', { ignoreSearch: true }));
+}
+
+function unwrapRedirected(res) {
+    if (!res || !res.redirected) return res;
+    const body = (res.status === 204 || res.status === 205 || res.status === 304) ? null : res.body;
+    return new Response(body, {
+        status: res.status,
+        statusText: res.statusText,
+        headers: new Headers(res.headers)
+    });
+}
+
+// App shell: network-first (bypassing HTTP cache), timed fallback & offline fallback for iOS/Safari PWAs
 async function networkFirst(req) {
     const cache = await caches.open(APP_CACHE);
+    const isNavigate = req.mode === 'navigate';
+    const cachedHit = isNavigate ? await matchNavFallback(cache, req) : null;
+    const canAbort = isNavigate && Boolean(cachedHit) && typeof AbortController !== 'undefined';
+    const controller = canAbort ? new AbortController() : null;
+    const timeoutId = controller ? setTimeout(() => controller.abort(), 4500) : null;
     try {
         const fetchOpts = (req.cache === 'only-if-cached' && req.mode !== 'same-origin')
             ? {}
             : { cache: 'no-store' };
+        if (controller) fetchOpts.signal = controller.signal;
         const res = await fetch(req, fetchOpts);
-        if (res.ok && res.type === 'basic') {
+        if (timeoutId) clearTimeout(timeoutId);
+        if (res.ok && res.type === 'basic' && !res.redirected) {
             cache.put(req, res.clone());
         }
-        return res;
+        if (!res.ok && isNavigate && cachedHit) {
+            return unwrapRedirected(cachedHit);
+        }
+        return isNavigate ? unwrapRedirected(res) : res;
     } catch (err) {
-        const hit = await cache.match(req)
-            || (req.mode === 'navigate'
-                ? ((await cache.match('./index.html')) || (await cache.match('./filmsammlung.html')))
-                : null);
-        return hit || Response.error();
+        if (timeoutId) clearTimeout(timeoutId);
+        const hit = isNavigate
+            ? (cachedHit || await matchNavFallback(cache, req))
+            : ((await cache.match(req)) || (await cache.match(req, { ignoreSearch: true })));
+        return hit ? (isNavigate ? unwrapRedirected(hit) : hit) : Response.error();
     }
 }
 
