@@ -1810,43 +1810,160 @@ function toggleSettings() {
     }
 }
 
-// ===== Automatische Geraete- & Groessenerkennung (phone / tablet / desktop) =====
-function updateDeviceLayout() {
-    const w = window.innerWidth || document.documentElement.clientWidth || 360;
-    const h = window.innerHeight || document.documentElement.clientHeight || 640;
+// ===== Automatische Geraete- & Groessenerkennung (phone / tablet / desktop + Viewport-Skalierung) =====
+function getViewportMetrics() {
+    const innerWidth = Math.max(240, Number(window.innerWidth || document.documentElement?.clientWidth || 360));
+    const innerHeight = Math.max(240, Number(window.innerHeight || document.documentElement?.clientHeight || 640));
+    const vv = (typeof window !== 'undefined' && window.visualViewport) ? window.visualViewport : null;
+    const rawVvScale = vv && Number.isFinite(Number(vv.scale)) && Number(vv.scale) > 0 ? Number(vv.scale) : 1;
+    const vvWidth = vv && Number.isFinite(Number(vv.width)) && Number(vv.width) > 0 ? Number(vv.width) : innerWidth;
+    const vvHeight = vv && Number.isFinite(Number(vv.height)) && Number(vv.height) > 0 ? Number(vv.height) : innerHeight;
+    const dpr = Number.isFinite(Number(window.devicePixelRatio)) && Number(window.devicePixelRatio) > 0
+        ? Number(window.devicePixelRatio)
+        : 1;
+    const effectiveWidth = Math.max(240, Math.min(innerWidth, Math.round(vvWidth)));
+    const effectiveHeight = Math.max(240, Math.min(innerHeight, Math.round(vvHeight)));
     const isCoarse = typeof window.matchMedia === 'function' && window.matchMedia('(pointer: coarse)').matches;
 
     let device = 'desktop';
-    if (w < 640) {
+    if (effectiveWidth < 640) {
         device = 'phone';
-    } else if (w < 1024 || (isCoarse && w < 1200)) {
+    } else if (effectiveWidth < 1024 || (isCoarse && effectiveWidth < 1200)) {
         device = 'tablet';
     }
 
-    const root = document.documentElement;
-    root.dataset.device = device;
-    root.dataset.orientation = w >= h ? 'landscape' : 'portrait';
+    return {
+        innerWidth,
+        innerHeight,
+        vvWidth: Math.round(vvWidth),
+        vvHeight: Math.round(vvHeight),
+        vvScale: Number(rawVvScale.toFixed(3)),
+        dpr: Number(dpr.toFixed(2)),
+        effectiveWidth,
+        effectiveHeight,
+        device,
+        orientation: effectiveWidth >= effectiveHeight ? 'landscape' : 'portrait'
+    };
 }
+
+function getElementEffectiveScale(el) {
+    if (!el || typeof el.getBoundingClientRect !== 'function') return 1;
+    try {
+        const rect = el.getBoundingClientRect();
+        const layoutW = el.offsetWidth || 0;
+        if (layoutW > 0 && rect && Number.isFinite(rect.width) && rect.width > 0) {
+            return Number((rect.width / layoutW).toFixed(3));
+        }
+        if (typeof window.getComputedStyle === 'function') {
+            const tf = window.getComputedStyle(el).transform;
+            if (tf && tf !== 'none') {
+                const m = tf.match(/^matrix\(([^,]+),/);
+                if (m && Number.isFinite(parseFloat(m[1]))) {
+                    return Number(parseFloat(m[1]).toFixed(3));
+                }
+            }
+        }
+    } catch (e) {}
+    return 1;
+}
+
+function applyModalViewportCompensation(overlay) {
+    const targetOverlay = overlay || document.getElementById('group-conflict-dialog');
+    const metrics = getViewportMetrics();
+    const root = document.documentElement;
+    if (!root) return { ...metrics, conflictScale: 1 };
+
+    const isPhone = metrics.effectiveWidth < 640;
+    const horizReserve = isPhone ? 0 : 24;
+    const vertReserve = isPhone ? 16 : 32;
+    const maxW = isPhone ? metrics.effectiveWidth : Math.min(560, Math.max(280, metrics.effectiveWidth - horizReserve));
+    const maxH = Math.max(240, Math.min(isPhone ? metrics.effectiveHeight - vertReserve : 760, Math.round(metrics.effectiveHeight * (isPhone ? 0.92 : 0.90))));
+
+    root.style.setProperty('--conflict-card-max-w', `${Math.round(maxW)}px`);
+    root.style.setProperty('--conflict-card-max-h', `${Math.round(maxH)}px`);
+
+    let conflictScale = metrics.vvScale > 1.01
+        ? Math.max(0.75, Math.min(1, Number((1 / metrics.vvScale).toFixed(3))))
+        : 1;
+
+    if (targetOverlay && targetOverlay.id === 'group-conflict-dialog') {
+        targetOverlay.style.height = `${metrics.effectiveHeight}px`;
+        const card = targetOverlay.querySelector ? targetOverlay.querySelector('.group-conflict-card') : null;
+        if (card) {
+            card.style.maxWidth = isPhone ? '100%' : `${Math.round(maxW)}px`;
+            card.style.maxHeight = `${Math.round(maxH)}px`;
+            const natW = card.offsetWidth || 0;
+            const natH = card.offsetHeight || 0;
+            const widthLimit = isPhone ? metrics.effectiveWidth : (metrics.effectiveWidth - 8);
+            if (natW > 0 && natW > widthLimit) {
+                conflictScale = Math.min(conflictScale, Math.max(0.75, Number((widthLimit / natW).toFixed(3))));
+            }
+            if (natH > 0 && natH > metrics.effectiveHeight - 12) {
+                conflictScale = Math.min(conflictScale, Math.max(0.75, Number(((metrics.effectiveHeight - 12) / natH).toFixed(3))));
+            }
+        }
+    }
+
+    root.style.setProperty('--conflict-scale', String(conflictScale));
+    return { ...metrics, conflictScale };
+}
+
+function updateDeviceLayout() {
+    const metrics = getViewportMetrics();
+    const root = document.documentElement;
+    if (!root) return metrics;
+    root.dataset.device = metrics.device;
+    root.dataset.orientation = metrics.orientation;
+    root.dataset.vvScale = String(metrics.vvScale);
+    root.style.setProperty('--app-vw', `${metrics.effectiveWidth}px`);
+    root.style.setProperty('--app-vh', `${metrics.effectiveHeight}px`);
+    root.style.setProperty('--vv-scale', String(metrics.vvScale));
+
+    const conflictDlg = document.getElementById('group-conflict-dialog');
+    if (conflictDlg && conflictDlg.classList && conflictDlg.classList.contains('open')) {
+        applyModalViewportCompensation(conflictDlg);
+    }
+    return metrics;
+}
+
+window.getViewportMetrics = getViewportMetrics;
+window.getElementEffectiveScale = getElementEffectiveScale;
+window.applyModalViewportCompensation = applyModalViewportCompensation;
+window.updateDeviceLayout = updateDeviceLayout;
 
 updateDeviceLayout();
 window.addEventListener('resize', updateDeviceLayout, { passive: true });
 window.addEventListener('orientationchange', () => setTimeout(updateDeviceLayout, 100), { passive: true });
+if (typeof window !== 'undefined' && window.visualViewport && typeof window.visualViewport.addEventListener === 'function') {
+    window.visualViewport.addEventListener('resize', updateDeviceLayout, { passive: true });
+    window.visualViewport.addEventListener('scroll', updateDeviceLayout, { passive: true });
+}
 
 // ===== Plattformuebergreifende Modal-Logik (.modal-overlay) =====
 function initModalOverlays() {
     document.querySelectorAll('.modal-overlay').forEach(overlay => {
         if (overlay.__modalInitialized) return;
         overlay.__modalInitialized = true;
+        overlay.__lastPointerDownTarget = null;
 
         overlay.showModal = function() {
             const activeEl = document.activeElement;
             if (activeEl && activeEl !== document.body && activeEl !== document.documentElement && !overlay.contains(activeEl)) {
                 overlay.__previousFocus = activeEl;
             }
+            overlay.style.display = '';
+            overlay.classList.remove('modal-suppressed');
             overlay.classList.add('open');
             overlay.setAttribute('aria-hidden', 'false');
             overlay.scrollTop = 0;
-            document.body.style.overflow = 'hidden';
+            if (document.documentElement) document.documentElement.classList.add('modal-open');
+            if (document.body) {
+                document.body.classList.add('modal-open');
+                document.body.style.overflow = 'hidden';
+            }
+            if (overlay.id === 'group-conflict-dialog') {
+                applyModalViewportCompensation(overlay);
+            }
             try {
                 overlay.focus({ preventScroll: true });
             } catch (e) {
@@ -1861,10 +1978,16 @@ function initModalOverlays() {
             if (overlay.id === 'web-scanner-dialog' && typeof stopWebCameraStream === 'function') {
                 stopWebCameraStream();
             }
+            overlay.style.display = '';
             overlay.classList.remove('open');
+            overlay.classList.remove('modal-suppressed');
             overlay.setAttribute('aria-hidden', 'true');
             if (!document.querySelector('.modal-overlay.open')) {
-                document.body.style.overflow = '';
+                if (document.documentElement) document.documentElement.classList.remove('modal-open');
+                if (document.body) {
+                    document.body.classList.remove('modal-open');
+                    document.body.style.overflow = '';
+                }
             }
             const shouldRestoreFocus = !(options && options.restoreFocus === false);
             const prev = overlay.__previousFocus;
@@ -1878,8 +2001,19 @@ function initModalOverlays() {
             }
         };
 
+        overlay.addEventListener('pointerdown', (e) => {
+            overlay.__lastPointerDownTarget = e ? e.target : null;
+        }, { passive: true });
+        overlay.addEventListener('mousedown', (e) => {
+            if (!overlay.__lastPointerDownTarget) {
+                overlay.__lastPointerDownTarget = e ? e.target : null;
+            }
+        }, { passive: true });
+
         overlay.addEventListener('click', (e) => {
-            if (e.target === overlay) {
+            const downTarget = overlay.__lastPointerDownTarget;
+            overlay.__lastPointerDownTarget = null;
+            if (e.target === overlay && (!downTarget || downTarget === overlay)) {
                 if (typeof overlay.__onCancel === 'function') {
                     overlay.__onCancel('backdrop');
                 } else {
@@ -1895,7 +2029,8 @@ initModalOverlays();
 document.addEventListener('DOMContentLoaded', initModalOverlays);
 document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
-        const openModals = document.querySelectorAll('.modal-overlay.open');
+        const openModals = Array.from(document.querySelectorAll('.modal-overlay.open'))
+            .filter(m => !m.classList.contains('modal-suppressed'));
         const topModal = openModals[openModals.length - 1];
         if (!topModal) return;
         if (typeof topModal.__onCancel === 'function') {

@@ -16,6 +16,12 @@ html.light-mode {
     --toast-bg: #ffffff;
     --toast-text: #0f172a;
     --toast-border: #cbd5e1;
+    --app-vw: 100%;
+    --app-vh: 100vh;
+    --vv-scale: 1;
+    --conflict-scale: 1;
+    --conflict-card-max-w: 560px;
+    --conflict-card-max-h: 90vh;
 
     /* FSK Colors */
     --fsk-0-bg: #ffffff;
@@ -82,6 +88,12 @@ html, body {
     overflow-x: hidden;
     background-color: var(--bg);
     color: var(--text);
+}
+
+html.modal-open,
+body.modal-open {
+    overflow: hidden;
+    overscroll-behavior: none;
 }
 
 body {
@@ -485,7 +497,10 @@ tr:hover {
 .modal-overlay {
     display: none;
     position: fixed;
+    inset: 0;
     top: 0;
+    right: 0;
+    bottom: 0;
     left: 0;
     width: 100%;
     height: 100%;
@@ -493,6 +508,8 @@ tr:hover {
     background: rgba(0, 0, 0, 0.62);
     padding: 16px 12px;
     overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
     align-items: flex-start;
     justify-content: center;
@@ -501,6 +518,15 @@ tr:hover {
 
 .modal-overlay.open {
     display: flex;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+}
+
+.modal-overlay.modal-suppressed {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
 }
 
 .modal-card {
@@ -595,7 +621,7 @@ tr:hover {
     padding: 12px 18px;
     border-radius: 8px;
     font-size: 0.95rem;
-    max-width: calc(100vw - 32px);
+    max-width: min(calc(100% - 24px), 560px);
     text-align: left;
     display: inline-flex;
     align-items: center;
@@ -1384,18 +1410,70 @@ html[data-device="tablet"][data-orientation="portrait"] .action-buttons hr {
 
 /* Group Conflict / Merge Modal (centered dialog >= 640px, bottom sheet < 640px) */
 #group-conflict-dialog {
-    z-index: 2100;
+    position: fixed;
+    inset: 0;
+    top: 0;
+    right: 0;
+    bottom: 0;
+    left: 0;
+    width: 100%;
+    height: var(--app-vh, 100%);
+    max-width: 100%;
+    max-height: 100%;
+    z-index: 2200;
+    overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
+    -webkit-overflow-scrolling: touch;
     align-items: center;
+    justify-content: center;
+    padding: 16px 12px;
     padding: max(16px, env(safe-area-inset-top, 0px)) max(12px, env(safe-area-inset-right, 0px)) max(16px, env(safe-area-inset-bottom, 0px)) max(12px, env(safe-area-inset-left, 0px));
 }
 
-.group-conflict-card {
-    max-width: 560px;
+#group-conflict-dialog.open {
+    display: flex !important;
+    opacity: 1 !important;
+    visibility: visible !important;
+    pointer-events: auto !important;
+}
+
+#group-conflict-dialog.modal-suppressed {
+    display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
+}
+
+#group-conflict-dialog .group-conflict-card {
+    position: relative;
+    z-index: 1;
+    display: block;
+    width: min(100%, var(--conflict-card-max-w, 560px));
+    max-width: min(var(--conflict-card-max-w, 560px), 100%);
+    min-height: 0;
+    background: var(--surface, #ffffff);
+    color: var(--text, #1e293b);
+    border: 1px solid var(--border, #e2e8f0);
     border-radius: 14px;
     margin: auto;
-    max-height: min(90dvh, 760px);
+    max-height: var(--conflict-card-max-h, min(90vh, 760px));
     overflow-y: auto;
+    overflow-x: hidden;
+    overscroll-behavior: contain;
     -webkit-overflow-scrolling: touch;
+    opacity: 1;
+    visibility: visible;
+    pointer-events: auto;
+    transform: scale(var(--conflict-scale, 1));
+    transform-origin: center center;
+}
+
+#group-conflict-dialog .dialog-body {
+    flex: 0 0 auto;
+    width: 100%;
+    display: flex;
+    flex-direction: column;
+    gap: 14px;
 }
 
 .group-conflict-handle {
@@ -1619,10 +1697,56 @@ html.dark-mode .group-conflict-btn-replace:hover:not(:disabled) {
     text-align: center;
 }
 
+.sync-diag-wrap {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 6px;
+    margin-top: 2px;
+}
+
+.sync-diag-toggle {
+    appearance: none;
+    background: transparent;
+    border: 1px dashed var(--border, #cbd5e1);
+    color: var(--text-muted, #64748b);
+    border-radius: 8px;
+    padding: 6px 12px;
+    min-height: 40px;
+    font-size: 0.78rem;
+    font-weight: 600;
+    cursor: pointer;
+}
+
+.sync-diag-toggle:hover,
+.sync-diag-toggle:focus-visible {
+    color: var(--text, #1e293b);
+    border-color: var(--text-muted, #64748b);
+}
+
+.sync-diag-readout {
+    width: 100%;
+    margin: 0;
+    padding: 8px 10px;
+    border-radius: 8px;
+    border: 1px solid var(--border, #cbd5e1);
+    background: var(--bg, #f8fafc);
+    color: var(--text, #1e293b);
+    font-family: ui-monospace, SFMono-Regular, Menlo, Consolas, monospace;
+    font-size: 0.74rem;
+    line-height: 1.4;
+    white-space: pre-wrap;
+    word-break: break-word;
+    text-align: left;
+}
+
 @media (max-width: 639px) {
     #group-conflict-dialog {
         align-items: flex-end;
-        padding: max(12px, env(safe-area-inset-top, 0px)) 0 0 0;
+        justify-content: center;
+        overflow-y: auto;
+        padding: 12px 0 0 0;
+        padding: max(12px, env(safe-area-inset-top, 0px)) env(safe-area-inset-right, 0px) 0 env(safe-area-inset-left, 0px);
     }
 
     #group-conflict-dialog .group-conflict-card {
@@ -1633,10 +1757,12 @@ html.dark-mode .group-conflict-btn-replace:hover:not(:disabled) {
         border-bottom: none;
         border-left: none;
         border-right: none;
-        max-height: 92dvh;
+        max-height: var(--conflict-card-max-h, min(92vh, 92dvh));
+        transform-origin: bottom center;
     }
 
     #group-conflict-dialog .dialog-body {
+        padding: 10px 16px 18px 16px;
         padding: 10px max(16px, env(safe-area-inset-right, 0px)) calc(18px + env(safe-area-inset-bottom, 0px)) max(16px, env(safe-area-inset-left, 0px));
         gap: 12px;
     }

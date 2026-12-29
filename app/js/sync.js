@@ -68,6 +68,15 @@ let remoteVersionState = {
 let groupSharesCache = [];
 let sharesEndpointSupported = true;
 let activeGroupConflictModalState = null;
+let groupSwitchInFlight = false;
+const syncGroupDiagState = {
+    stage: 'idle',
+    detail: '',
+    groupId: '',
+    groupName: '',
+    updatedAt: 0,
+    expanded: null
+};
 
 function getPersonalScopeKey() {
     return (syncState.user && syncState.user.userId)
@@ -1252,7 +1261,7 @@ function renderGroupsDialogHtml(container, activeGroup, members, invites, option
                         <span class="role-badge role-${escapeHtml(g.role)}">${escapeHtml(syncRoleLabel(g.role))}</span>
                     </div>
                     <div class="group-row-actions">
-                        <button type="button" onclick="selectSyncGroup('${escapeHtml(g.id)}')" class="btn btn-small ${isActive ? 'btn-success' : 'btn-outline'}">
+                        <button type="button" onclick="selectSyncGroup('${escapeHtml(g.id)}', this)" class="btn btn-small ${isActive ? 'btn-success' : 'btn-outline'}">
                             ${escapeHtml(isActive ? syncTr('grp_status_active', '✓ Aktiv') : syncTr('grp_btn_open', 'Öffnen'))}
                         </button>
                         ${deleteBtn}
@@ -1484,10 +1493,16 @@ function renderGroupsDialogHtml(container, activeGroup, members, invites, option
             </fieldset>
         </div>
 
+        <div id="groups-diag-wrap" class="sync-diag-wrap">
+            <button type="button" id="btn-groups-diag-toggle" class="sync-diag-toggle" onclick="toggleSyncGroupDiagnostics()" aria-expanded="false">${escapeHtml(syncTr('grp_diag_toggle', 'Diagnose anzeigen'))}</button>
+            <pre id="groups-diag-readout" class="sync-diag-readout" hidden></pre>
+        </div>
+
         <div class="dialog-actions">
             <button type="button" onclick="document.getElementById('groups-dialog').close()" class="btn btn-secondary">${escapeHtml(syncTr('btn_close', 'Schliessen'))}</button>
         </div>`;
 
+    renderSyncGroupDiagReadouts();
     applyInviteStateToJoinInput({
         focus: !options.skipFocus && (!!options.focusInvite || !!inviteFlowState.pending),
         preservedValue: options.preservedInput
@@ -1588,6 +1603,95 @@ async function joinSyncGroupByCode(rawOverride) {
     } finally {
         if (submitBtn) submitBtn.disabled = false;
     }
+}
+
+function isSyncDiagExpanded() {
+    if (syncGroupDiagState.expanded !== null) return !!syncGroupDiagState.expanded;
+    try {
+        if (typeof window !== 'undefined' && window.location && window.location.search) {
+            return new URLSearchParams(window.location.search).get('diag') === '1';
+        }
+    } catch (e) {}
+    return false;
+}
+
+function measureSyncDialogScale(dlgSelector, cardSelector) {
+    const dlg = document.querySelector ? document.querySelector(dlgSelector) : null;
+    const card = cardSelector && document.querySelector ? document.querySelector(cardSelector) : null;
+    const scaleFn = (typeof getElementEffectiveScale === 'function') ? getElementEffectiveScale : () => 1;
+    const dlgScale = dlg ? scaleFn(dlg) : 1;
+    const cardScale = card ? scaleFn(card) : 1;
+    return Number((dlgScale * cardScale).toFixed(3));
+}
+
+function formatSyncGroupDiagReadout() {
+    const m = (typeof getViewportMetrics === 'function')
+        ? getViewportMetrics()
+        : {
+            innerWidth: window.innerWidth || 0,
+            innerHeight: window.innerHeight || 0,
+            dpr: window.devicePixelRatio || 1,
+            vvScale: 1,
+            device: 'unknown',
+            orientation: 'unknown'
+        };
+    const groupsScale = measureSyncDialogScale('#groups-dialog', '#groups-dialog .modal-card');
+    const conflictScale = measureSyncDialogScale('#group-conflict-dialog', '#group-conflict-dialog .group-conflict-card');
+    const rootConflictVar = (typeof document !== 'undefined' && document.documentElement && document.documentElement.style)
+        ? (document.documentElement.style.getPropertyValue('--conflict-scale') || '1')
+        : '1';
+    const grpPart = syncGroupDiagState.groupName
+        ? ` (${syncGroupDiagState.groupName})`
+        : (syncGroupDiagState.groupId ? ` (${syncGroupDiagState.groupId})` : '');
+    const lines = [
+        `stage: ${syncGroupDiagState.stage}${grpPart}${syncGroupDiagState.detail ? ` — ${syncGroupDiagState.detail}` : ''}`,
+        `viewport: ${m.innerWidth}x${m.innerHeight} | dpr: ${m.dpr} | vvScale: ${m.vvScale} | ${m.device}/${m.orientation}`,
+        `scale: groups=${groupsScale} | conflict=${conflictScale} (css=${rootConflictVar})`
+    ];
+    return lines.join('\n');
+}
+
+function renderSyncGroupDiagReadouts() {
+    const expanded = isSyncDiagExpanded();
+    const text = formatSyncGroupDiagReadout();
+    const label = expanded
+        ? syncTr('grp_diag_hide', 'Diagnose ausblenden')
+        : syncTr('grp_diag_toggle', 'Diagnose anzeigen');
+    const pairs = [
+        ['btn-groups-diag-toggle', 'groups-diag-readout'],
+        ['btn-group-conflict-diag-toggle', 'group-conflict-diag-readout']
+    ];
+    for (const [btnId, preId] of pairs) {
+        const btn = document.getElementById(btnId);
+        const pre = document.getElementById(preId);
+        if (btn) {
+            btn.textContent = label;
+            btn.setAttribute('aria-expanded', expanded ? 'true' : 'false');
+        }
+        if (pre) {
+            pre.hidden = !expanded;
+            pre.style.display = expanded ? 'block' : 'none';
+            pre.textContent = text;
+        }
+    }
+}
+
+function recordSyncGroupDiag(stage, detail = '', extra = {}) {
+    syncGroupDiagState.stage = String(stage || 'idle');
+    syncGroupDiagState.detail = String(detail || '');
+    if (extra && extra.groupId !== undefined) syncGroupDiagState.groupId = String(extra.groupId || '');
+    if (extra && extra.groupName !== undefined) syncGroupDiagState.groupName = String(extra.groupName || '');
+    syncGroupDiagState.updatedAt = Date.now();
+    renderSyncGroupDiagReadouts();
+}
+
+function toggleSyncGroupDiagnostics() {
+    syncGroupDiagState.expanded = !isSyncDiagExpanded();
+    renderSyncGroupDiagReadouts();
+}
+if (typeof window !== 'undefined') {
+    window.toggleSyncGroupDiagnostics = toggleSyncGroupDiagnostics;
+    window.getSyncGroupDiagState = () => ({ ...syncGroupDiagState, readout: formatSyncGroupDiagReadout() });
 }
 
 function computeGroupConflictStats(localList, cloudList) {
@@ -1766,22 +1870,57 @@ function renderGroupConflictModalContent(state, preserveGuardCheck = true) {
     if (footnoteEl) {
         footnoteEl.textContent = syncTr('grp_conflict_footnote', 'Escape oder Tippen ausserhalb bricht den Wechsel ab, ohne irgendwelche Daten zu verändern.');
     }
+    renderSyncGroupDiagReadouts();
 }
 
 function rerenderGroupConflictModalIfOpen() {
     const dlg = document.getElementById('group-conflict-dialog');
     if (activeGroupConflictModalState && dlg && dlg.classList.contains('open')) {
         renderGroupConflictModalContent(activeGroupConflictModalState, true);
+    } else {
+        renderSyncGroupDiagReadouts();
+    }
+}
+
+const GROUP_CONFLICT_MODAL_UNAVAILABLE = '__group_conflict_modal_unavailable__';
+
+function restoreSuppressedGroupsDialog(groupsDlg, wasOpen) {
+    if (!groupsDlg) return;
+    groupsDlg.classList.remove('modal-suppressed');
+    groupsDlg.style.display = '';
+    if (wasOpen && groupsDlg.classList && groupsDlg.classList.contains('open')) {
+        groupsDlg.setAttribute('aria-hidden', 'false');
     }
 }
 
 function openGroupConflictModal(options) {
     const dlg = document.getElementById('group-conflict-dialog');
-    if (!dlg) return Promise.resolve(null);
+    const keepBtn = document.getElementById('btn-group-conflict-keep');
+    const replaceBtn = document.getElementById('btn-group-conflict-replace');
+    const mergeBtn = document.getElementById('btn-group-conflict-merge');
+    const closeBtn = document.getElementById('btn-group-conflict-close');
+    if (!dlg || !keepBtn || !replaceBtn || !mergeBtn) {
+        recordSyncGroupDiag('modal_unavailable', 'missing_dom_elements');
+        return Promise.resolve(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+    }
     if (typeof initModalOverlays === 'function' && typeof dlg.showModal !== 'function') {
         initModalOverlays();
     }
+    if (typeof dlg.showModal !== 'function' || typeof dlg.close !== 'function') {
+        recordSyncGroupDiag('modal_unavailable', 'missing_showModal_api');
+        return Promise.resolve(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+    }
 
+    // Mount directly on document.body as the final child so top-layer paint order beats #groups-dialog
+    if (document.body && (dlg.parentElement !== document.body || document.body.lastElementChild !== dlg)) {
+        document.body.appendChild(dlg);
+    }
+    dlg.style.display = '';
+    dlg.style.visibility = '';
+    dlg.style.opacity = '';
+    dlg.classList.remove('modal-suppressed');
+
+    const groupsDlg = document.getElementById('groups-dialog');
     const isEmptyGroup = !!options.isEmptyGroup;
     const needsLargeGuard = !isEmptyGroup && (
         options.cloudCount >= GROUP_REPLACE_GUARD_THRESHOLD ||
@@ -1794,8 +1933,28 @@ function openGroupConflictModal(options) {
         needsLargeGuard
     };
     activeGroupConflictModalState = state;
-    renderGroupConflictModalContent(state, false);
+    try {
+        renderGroupConflictModalContent(state, false);
+    } catch (e) {
+        activeGroupConflictModalState = null;
+        recordSyncGroupDiag('modal_unavailable', `render_error: ${e && e.message ? e.message : 'unknown'}`);
+        return Promise.resolve(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+    }
 
+    const wasGroupsOpen = !!(groupsDlg && groupsDlg.classList && groupsDlg.classList.contains('open'));
+    if (wasGroupsOpen) {
+        try {
+            const activeEl = document.activeElement;
+            if (activeEl && groupsDlg.contains(activeEl) && typeof activeEl.blur === 'function') {
+                activeEl.blur();
+            }
+        } catch (e) {}
+        groupsDlg.classList.add('modal-suppressed');
+        groupsDlg.style.display = 'none';
+        groupsDlg.setAttribute('aria-hidden', 'true');
+    }
+
+    const openedAt = Date.now();
     return new Promise((resolve) => {
         let settled = false;
         const finish = (choice) => {
@@ -1803,41 +1962,92 @@ function openGroupConflictModal(options) {
             settled = true;
             activeGroupConflictModalState = null;
             dlg.__onCancel = null;
-            const keepBtn = document.getElementById('btn-group-conflict-keep');
-            const replaceBtn = document.getElementById('btn-group-conflict-replace');
-            const mergeBtn = document.getElementById('btn-group-conflict-merge');
-            const closeBtn = document.getElementById('btn-group-conflict-close');
             const guardEl = document.getElementById('group-conflict-guard');
-            if (keepBtn) keepBtn.onclick = null;
-            if (replaceBtn) replaceBtn.onclick = null;
-            if (mergeBtn) mergeBtn.onclick = null;
+            keepBtn.onclick = null;
+            replaceBtn.onclick = null;
+            mergeBtn.onclick = null;
             if (closeBtn) closeBtn.onclick = null;
             if (guardEl) {
                 guardEl.innerHTML = '';
                 guardEl.style.display = 'none';
             }
-            dlg.close();
+            try {
+                dlg.close({ restoreFocus: choice === null });
+            } catch (e) {
+                dlg.classList.remove('open');
+                dlg.setAttribute('aria-hidden', 'true');
+            }
+            restoreSuppressedGroupsDialog(groupsDlg, wasGroupsOpen);
+            if (choice === GROUP_CONFLICT_MODAL_UNAVAILABLE) {
+                recordSyncGroupDiag('modal_unavailable', 'render_invisible');
+            } else if (choice === null) {
+                recordSyncGroupDiag('choice_null', 'cancelled');
+            } else {
+                recordSyncGroupDiag(`choice_${choice}`, `selected:${choice}`);
+            }
             resolve(choice);
         };
 
-        const keepBtn = document.getElementById('btn-group-conflict-keep');
-        const replaceBtn = document.getElementById('btn-group-conflict-replace');
-        const mergeBtn = document.getElementById('btn-group-conflict-merge');
-        const closeBtn = document.getElementById('btn-group-conflict-close');
-
-        if (keepBtn) keepBtn.onclick = () => finish('keep');
-        if (replaceBtn) {
-            replaceBtn.onclick = () => {
-                if (replaceBtn.disabled) return;
-                finish('replace');
-            };
-        }
-        if (mergeBtn) mergeBtn.onclick = () => finish('merge');
+        keepBtn.onclick = () => finish('keep');
+        replaceBtn.onclick = () => {
+            if (replaceBtn.disabled) return;
+            finish('replace');
+        };
+        mergeBtn.onclick = () => finish('merge');
         if (closeBtn) closeBtn.onclick = () => finish(null);
-        dlg.__onCancel = () => finish(null);
+        dlg.__onCancel = (reason) => {
+            if (reason === 'backdrop' && Date.now() - openedAt < 400) return;
+            finish(null);
+        };
 
-        dlg.showModal();
-        if (mergeBtn && typeof mergeBtn.focus === 'function') {
+        try {
+            dlg.showModal();
+            if (typeof applyModalViewportCompensation === 'function') {
+                applyModalViewportCompensation(dlg);
+            }
+        } catch (e) {
+            finish(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+            return;
+        }
+
+        if (!dlg.classList.contains('open')) {
+            finish(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+            return;
+        }
+
+        const cardEl = dlg.querySelector ? dlg.querySelector('.group-conflict-card') : null;
+        if (typeof window !== 'undefined' && typeof window.getComputedStyle === 'function') {
+            try {
+                const dlgCs = window.getComputedStyle(dlg);
+                const cardCs = cardEl ? window.getComputedStyle(cardEl) : null;
+                if (dlgCs && (dlgCs.display === 'none' || dlgCs.visibility === 'hidden')) {
+                    finish(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+                    return;
+                }
+                if (cardCs && (cardCs.display === 'none' || cardCs.visibility === 'hidden')) {
+                    finish(GROUP_CONFLICT_MODAL_UNAVAILABLE);
+                    return;
+                }
+            } catch (e) {}
+        }
+
+        if (cardEl) cardEl.scrollTop = 0;
+        recordSyncGroupDiag('conflict_open', `local=${state.localCount}, cloud=${state.cloudCount}`);
+
+        const refreshLayoutAndDiag = () => {
+            if (settled || !dlg.classList.contains('open')) return;
+            if (typeof applyModalViewportCompensation === 'function') {
+                applyModalViewportCompensation(dlg);
+            }
+            renderSyncGroupDiagReadouts();
+        };
+        if (typeof requestAnimationFrame === 'function') {
+            requestAnimationFrame(refreshLayoutAndDiag);
+        } else {
+            refreshLayoutAndDiag();
+        }
+
+        if (typeof mergeBtn.focus === 'function') {
             try {
                 mergeBtn.focus({ preventScroll: true });
             } catch (e) {
@@ -1967,8 +2177,8 @@ async function applyReplaceGroupCatalog(groupId, sourceMovies, cloudMovies) {
     return nextList;
 }
 
-async function selectSyncGroup(groupId) {
-    if (syncBusy) {
+async function selectSyncGroup(groupId, triggerBtn) {
+    if (syncBusy || groupSwitchInFlight) {
         showToast(syncTr('grp_toast_sync_busy', 'Synchronisation läuft bereits – bitte kurz warten.'));
         return;
     }
@@ -1984,92 +2194,133 @@ async function selectSyncGroup(groupId) {
         return;
     }
 
-    // Fetch target group catalog BEFORE mutating activeGroupId or local movies
-    const res = await syncApi(`/groups/${encodeURIComponent(groupId)}/movies`);
     const groupInfo = syncGroupsCache.find(g => g.id === groupId);
     const targetGroupName = groupInfo ? groupInfo.name : syncTr('sync_group_fallback', 'Gruppe');
-    const targetRole = res.role;
-    const targetCanWrite = ['head', 'co_head', 'editor'].includes(targetRole);
-    const cloudMovies = Array.isArray(res.movies) ? res.movies : [];
-    const targetScopeKey = `group:${groupId}`;
 
-    let choice = 'keep';
-    // Switching from personal cloud -> group with personal data requires an explicit 3-option modal choice
-    if (!prevGroupId && prevMovies.length > 0 && targetCanWrite) {
-        const stats = computeGroupConflictStats(prevMovies, cloudMovies);
-        choice = await openGroupConflictModal({
-            groupId,
-            groupName: targetGroupName,
-            ...stats,
-            isEmptyGroup: cloudMovies.length === 0
-        });
-        if (choice !== 'keep' && choice !== 'merge' && choice !== 'replace') {
-            showToast(syncTr('grp_toast_switch_cancelled', 'Gruppenwechsel abgebrochen – keine Änderungen vorgenommen.'));
+    groupSwitchInFlight = true;
+    const btnOrigText = triggerBtn && typeof triggerBtn.textContent === 'string' ? triggerBtn.textContent : '';
+    const btnOrigDisabled = triggerBtn ? !!triggerBtn.disabled : false;
+    if (triggerBtn) {
+        triggerBtn.disabled = true;
+        triggerBtn.textContent = syncTr('grp_btn_opening', 'Lädt…');
+    }
+
+    try {
+        recordSyncGroupDiag('fetch_start', 'fetching_group_movies', { groupId, groupName: targetGroupName });
+
+        // Fetch target group catalog BEFORE mutating activeGroupId or local movies
+        let res;
+        try {
+            res = await syncApi(`/groups/${encodeURIComponent(groupId)}/movies`);
+        } catch (e) {
+            const msg = (e && e.message) ? e.message : syncTr('grp_invites_load_error_generic', 'Unbekannter Netzwerk- oder Serverfehler.');
+            recordSyncGroupDiag('fetch_err', msg, { groupId, groupName: targetGroupName });
+            showToast(syncTr('grp_toast_load_failed', 'Gruppe „{name}“ konnte nicht geladen werden: {msg}', {
+                name: targetGroupName,
+                msg
+            }));
             return;
         }
-    }
 
-    // Persist outgoing scope snapshot BEFORE switching (keeps personal and group catalogs strictly isolated)
-    saveCatalogSnapshot(prevScopeKey, prevMovies);
+        const targetRole = res.role;
+        const targetCanWrite = ['head', 'co_head', 'editor'].includes(targetRole);
+        const cloudMovies = Array.isArray(res.movies) ? res.movies : [];
+        const targetScopeKey = `group:${groupId}`;
+        recordSyncGroupDiag('fetch_ok', `role=${targetRole || 'none'}, cloud=${cloudMovies.length}`, { groupId, groupName: targetGroupName });
 
-    syncState.activeGroupId = groupId;
-    syncState.activeGroupName = targetGroupName;
-    syncState.activeGroupRole = targetRole;
-    syncState.lastSyncedAt = getScopeLastSyncedAt(targetScopeKey) || null;
-    resetRemoteVersionState(groupId);
-    saveSyncState();
-
-    syncBusy = true;
-    renderSyncBar();
-    try {
-        if (choice === 'merge') {
-            const mergedList = await applyMergeIntoGroup(groupId, prevMovies, cloudMovies);
-            saveCatalogSnapshot(targetScopeKey, mergedList);
-            setScopeLastSyncedAt(targetScopeKey, Date.now(), mergedList.length);
-            saveSyncState();
-            applyMoviesView(mergedList);
-            showToast(syncTr('grp_toast_merged', 'Mit Gruppe „{name}“ zusammengeführt ({count} Filme). Persönliche Cloud bleibt getrennt.', {
-                name: targetGroupName,
-                count: mergedList.length
-            }));
-        } else if (choice === 'replace') {
-            const replacedList = await applyReplaceGroupCatalog(groupId, prevMovies, cloudMovies);
-            saveCatalogSnapshot(targetScopeKey, replacedList);
-            setScopeLastSyncedAt(targetScopeKey, Date.now(), replacedList.length);
-            saveSyncState();
-            applyMoviesView(replacedList);
-            showToast(syncTr('grp_toast_replaced', 'Gruppe „{name}“ ersetzt ({count} Filme). Persönliche Cloud bleibt getrennt.', {
-                name: targetGroupName,
-                count: replacedList.length
-            }));
-        } else {
-            // 'keep' (or read-only / group-to-group switch): never mutate the remote group catalog
-            const normalizedCloud = cloudMovies.map(cm => {
-                const item = cloneSyncValue(cm);
-                if (typeof normalizeMediaType === 'function') item.mediaType = normalizeMediaType(item.mediaType || item.type);
-                if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(item);
-                const k = item._syncKey || computeMovieSyncKey(item);
-                if (k) item._syncKey = k;
-                return item;
-            });
-            saveCatalogSnapshot(targetScopeKey, normalizedCloud);
-            setScopeLastSyncedAt(targetScopeKey, Date.now(), normalizedCloud.length);
-            saveSyncState();
-            applyMoviesView(normalizedCloud);
-            showToast(
-                (!prevGroupId && prevMovies.length > 0 && targetCanWrite)
-                    ? syncTr('grp_toast_kept_unchanged', 'Gruppe „{name}“ unverändert geöffnet (persönliche Cloud getrennt gespeichert).', { name: targetGroupName })
-                    : syncTr('grp_toast_loaded', 'Gruppe „{name}“ geladen ({count} Filme).', { name: targetGroupName, count: normalizedCloud.length })
-            );
+        let choice = 'keep';
+        // Switching from personal cloud -> group with personal data requires an explicit 3-option modal choice
+        if (!prevGroupId && prevMovies.length > 0 && targetCanWrite) {
+            const stats = computeGroupConflictStats(prevMovies, cloudMovies);
+            try {
+                choice = await openGroupConflictModal({
+                    groupId,
+                    groupName: targetGroupName,
+                    ...stats,
+                    isEmptyGroup: cloudMovies.length === 0
+                });
+            } catch (e) {
+                recordSyncGroupDiag('modal_unavailable', `exception: ${e && e.message ? e.message : 'unknown'}`);
+                choice = GROUP_CONFLICT_MODAL_UNAVAILABLE;
+            }
+            if (choice === GROUP_CONFLICT_MODAL_UNAVAILABLE) {
+                showToast(syncTr('grp_toast_conflict_modal_failed', 'Abgleich-Dialog konnte nicht geöffnet werden – bitte App neu laden.'));
+                return;
+            }
+            if (choice !== 'keep' && choice !== 'merge' && choice !== 'replace') {
+                showToast(syncTr('grp_toast_switch_cancelled', 'Gruppenwechsel abgebrochen – keine Änderungen vorgenommen.'));
+                return;
+            }
         }
-    } catch (e) {
-        showToast(syncTr('grp_sync_failed', 'Cloud-Abgleich fehlgeschlagen: {msg}', { msg: e.message }));
-    } finally {
-        syncBusy = false;
+
+        // Persist outgoing scope snapshot BEFORE switching (keeps personal and group catalogs strictly isolated)
+        saveCatalogSnapshot(prevScopeKey, prevMovies);
+
+        syncState.activeGroupId = groupId;
+        syncState.activeGroupName = targetGroupName;
+        syncState.activeGroupRole = targetRole;
+        syncState.lastSyncedAt = getScopeLastSyncedAt(targetScopeKey) || null;
+        resetRemoteVersionState(groupId);
+        saveSyncState();
+
+        syncBusy = true;
         renderSyncBar();
-        applyRolePermissionsUI();
+        try {
+            if (choice === 'merge') {
+                const mergedList = await applyMergeIntoGroup(groupId, prevMovies, cloudMovies);
+                saveCatalogSnapshot(targetScopeKey, mergedList);
+                setScopeLastSyncedAt(targetScopeKey, Date.now(), mergedList.length);
+                saveSyncState();
+                applyMoviesView(mergedList);
+                showToast(syncTr('grp_toast_merged', 'Mit Gruppe „{name}“ zusammengeführt ({count} Filme). Persönliche Cloud bleibt getrennt.', {
+                    name: targetGroupName,
+                    count: mergedList.length
+                }));
+            } else if (choice === 'replace') {
+                const replacedList = await applyReplaceGroupCatalog(groupId, prevMovies, cloudMovies);
+                saveCatalogSnapshot(targetScopeKey, replacedList);
+                setScopeLastSyncedAt(targetScopeKey, Date.now(), replacedList.length);
+                saveSyncState();
+                applyMoviesView(replacedList);
+                showToast(syncTr('grp_toast_replaced', 'Gruppe „{name}“ ersetzt ({count} Filme). Persönliche Cloud bleibt getrennt.', {
+                    name: targetGroupName,
+                    count: replacedList.length
+                }));
+            } else {
+                // 'keep' (or read-only / group-to-group switch): never mutate the remote group catalog
+                const normalizedCloud = cloudMovies.map(cm => {
+                    const item = cloneSyncValue(cm);
+                    if (typeof normalizeMediaType === 'function') item.mediaType = normalizeMediaType(item.mediaType || item.type);
+                    if (typeof normalizeTvSeasonData === 'function') normalizeTvSeasonData(item);
+                    const k = item._syncKey || computeMovieSyncKey(item);
+                    if (k) item._syncKey = k;
+                    return item;
+                });
+                saveCatalogSnapshot(targetScopeKey, normalizedCloud);
+                setScopeLastSyncedAt(targetScopeKey, Date.now(), normalizedCloud.length);
+                saveSyncState();
+                applyMoviesView(normalizedCloud);
+                showToast(
+                    (!prevGroupId && prevMovies.length > 0 && targetCanWrite)
+                        ? syncTr('grp_toast_kept_unchanged', 'Gruppe „{name}“ unverändert geöffnet (persönliche Cloud getrennt gespeichert).', { name: targetGroupName })
+                        : syncTr('grp_toast_loaded', 'Gruppe „{name}“ geladen ({count} Filme).', { name: targetGroupName, count: normalizedCloud.length })
+                );
+            }
+        } catch (e) {
+            showToast(syncTr('grp_sync_failed', 'Cloud-Abgleich fehlgeschlagen: {msg}', { msg: e.message }));
+        } finally {
+            syncBusy = false;
+            renderSyncBar();
+            applyRolePermissionsUI();
+        }
+        await refreshGroupsDialog();
+    } finally {
+        groupSwitchInFlight = false;
+        if (triggerBtn && triggerBtn.isConnected) {
+            triggerBtn.disabled = btnOrigDisabled;
+            if (btnOrigText) triggerBtn.textContent = btnOrigText;
+        }
     }
-    await refreshGroupsDialog();
 }
 
 function switchToLocalMode() {
