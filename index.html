@@ -14,15 +14,23 @@
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png">
     <link rel="stylesheet" href="/assets/site.css?v=4">
     <script src="/assets/site.js?v=5" defer></script>
+    <style>
+        /* Keep root landing page entry CTAs hidden when / is embedded inside /portal/ (#status, #kontakt) */
+        body.portal-embedded [data-root-only="true"] {
+            display: none !important;
+        }
+    </style>
 </head>
 <body data-page="home">
     <main class="page-wrap">
         <section class="card">
             <div class="hero-eyebrow" data-i18n="eyebrow">Android &amp; Cloud-Sync · de-CH</div>
             <h1 data-i18n="heroTitle">Willkommen bei Filmsammlung</h1>
-            <p class="lead" data-i18n-html="heroLead">Hier findest du alle Online-Werkzeuge rund um deine Filmsammlung-App: Gruppen-Einladungen öffnen, Cloud-Status prüfen, Datenschutzerklärung lesen oder dein Konto dauerhaft löschen. Tippe oben links auf <strong>☰</strong>, um jederzeit zwischen allen Bereichen zu wechseln.</p>
+            <p class="lead" data-i18n-html="heroLead">Starte die Filmsammlung Web-App direkt im Browser oder nutze alle Online-Werkzeuge rund um deine Sammlung: Gruppen-Einladungen öffnen, Cloud-Status prüfen, Datenschutzerklärung lesen oder dein Konto dauerhaft löschen. Tippe oben links auf <strong>☰</strong>, um jederzeit zwischen allen Bereichen zu wechseln.</p>
             <div class="btn-row">
-                <a class="btn btn-primary" href="/manual/" data-i18n="ctaManual">Benutzerhandbuch</a>
+                <a class="btn btn-primary" href="/app/" target="_top" data-portal-handoff="app" data-root-only="true" data-i18n="ctaApp">Web-App öffnen</a>
+                <a class="btn btn-secondary" href="/portal/" data-root-only="true" data-i18n="ctaPortal">Portal öffnen</a>
+                <a class="btn btn-secondary" href="/manual/" data-i18n="ctaManual">Benutzerhandbuch</a>
                 <a class="btn btn-secondary" href="/invite/" data-i18n="ctaInvite">Einladung öffnen</a>
                 <a class="btn btn-secondary" href="/delete-account/" data-i18n="ctaDelete">Konto löschen</a>
                 <a class="btn btn-secondary" href="/privacy/" data-i18n="ctaPrivacy">Datenschutz</a>
@@ -30,6 +38,22 @@
         </section>
 
         <section class="option-grid" aria-label="Schnellauswahl" data-i18n-aria-label="quickGridLabel">
+            <a class="option-card" href="/app/" target="_top" data-portal-handoff="app" data-root-only="true">
+                <span class="option-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="2" y="2" width="20" height="20" rx="2.18" ry="2.18"/><line x1="7" y1="2" x2="7" y2="22"/><line x1="17" y1="2" x2="17" y2="22"/><line x1="2" y1="12" x2="22" y2="12"/><line x1="2" y1="7" x2="7" y2="7"/><line x1="2" y1="17" x2="7" y2="17"/><line x1="17" y1="17" x2="22" y2="17"/><line x1="17" y1="7" x2="22" y2="7"/></svg>
+                </span>
+                <span class="option-title" data-i18n="cardAppTitle">Filmsammlung Web-App</span>
+                <span class="option-desc" data-i18n="cardAppDesc">Film- und Seriensammlung direkt im Browser oder als installierbare Web-App verwalten.</span>
+            </a>
+
+            <a class="option-card" href="/portal/" data-root-only="true">
+                <span class="option-icon">
+                    <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="3" y="3" width="7" height="7"/><rect x="14" y="3" width="7" height="7"/><rect x="14" y="14" width="7" height="7"/><rect x="3" y="14" width="7" height="7"/></svg>
+                </span>
+                <span class="option-title" data-i18n="cardPortalTitle">Filmsammlung Portal</span>
+                <span class="option-desc" data-i18n="cardPortalDesc">Installierbares Portal für Handbuch, Einladungen, geteilte Listen, Status und Datenschutz.</span>
+            </a>
+
             <a class="option-card" href="/manual/">
                 <span class="option-icon">
                     <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 19.5A2.5 2.5 0 0 1 6.5 17H20"/><path d="M6.5 2H20v20H6.5A2.5 2.5 0 0 1 4 19.5v-15A2.5 2.5 0 0 1 6.5 2z"/></svg>
@@ -129,12 +153,18 @@
                 pageTitle: 'Filmsammlung Portal – Übersicht & Werkzeuge',
                 eyebrow: 'Android & Cloud-Sync · de-CH',
                 heroTitle: 'Willkommen bei Filmsammlung',
-                heroLead: 'Hier findest du alle Online-Werkzeuge rund um deine Filmsammlung-App: Gruppen-Einladungen öffnen, Cloud-Status prüfen, Datenschutzerklärung lesen oder dein Konto dauerhaft löschen. Tippe oben links auf <strong>☰</strong>, um jederzeit zwischen allen Bereichen zu wechseln.',
+                heroLead: 'Starte die Filmsammlung Web-App direkt im Browser oder nutze alle Online-Werkzeuge rund um deine Sammlung: Gruppen-Einladungen öffnen, Cloud-Status prüfen, Datenschutzerklärung lesen oder dein Konto dauerhaft löschen. Tippe oben links auf <strong>☰</strong>, um jederzeit zwischen allen Bereichen zu wechseln.',
+                ctaApp: 'Web-App öffnen',
+                ctaPortal: 'Portal öffnen',
                 ctaManual: 'Benutzerhandbuch',
                 ctaInvite: 'Einladung öffnen',
                 ctaDelete: 'Konto löschen',
                 ctaPrivacy: 'Datenschutz',
                 quickGridLabel: 'Schnellauswahl',
+                cardAppTitle: 'Filmsammlung Web-App',
+                cardAppDesc: 'Film- und Seriensammlung direkt im Browser oder als installierbare Web-App verwalten.',
+                cardPortalTitle: 'Filmsammlung Portal',
+                cardPortalDesc: 'Installierbares Portal für Handbuch, Einladungen, geteilte Listen, Status und Datenschutz.',
                 cardManualTitle: 'Benutzerhandbuch',
                 cardManualDesc: 'Interaktive, durchsuchbare Anleitung (DE & EN) mit Diagrammen, FAQ und PDF-Download.',
                 cardInviteTitle: 'Einladung öffnen',
@@ -181,12 +211,18 @@
                 pageTitle: 'Filmsammlung Portal – Overview & Tools',
                 eyebrow: 'Android & Cloud Sync · EN',
                 heroTitle: 'Welcome to Filmsammlung',
-                heroLead: 'Here you will find all online tools for your Filmsammlung app: open group invites, check cloud status, read the privacy policy, or permanently delete your account. Tap <strong>☰</strong> in the top-left corner at any time to switch sections.',
+                heroLead: 'Launch the Filmsammlung web app straight in your browser or use all online tools for your collection: open group invites, check cloud status, read the privacy policy, or permanently delete your account. Tap <strong>☰</strong> in the top-left corner at any time to switch sections.',
+                ctaApp: 'Open Web App',
+                ctaPortal: 'Open Portal',
                 ctaManual: 'User Manual',
                 ctaInvite: 'Open Invite',
                 ctaDelete: 'Delete Account',
                 ctaPrivacy: 'Privacy',
                 quickGridLabel: 'Quick actions',
+                cardAppTitle: 'Filmsammlung Web App',
+                cardAppDesc: 'Manage your movie and TV collection right in the browser or as an installable web app.',
+                cardPortalTitle: 'Filmsammlung Portal',
+                cardPortalDesc: 'Installable portal for the manual, invites, shared lists, status, and privacy.',
                 cardManualTitle: 'User Manual',
                 cardManualDesc: 'Interactive, searchable guide (DE & EN) with diagrams, FAQ, and PDF download.',
                 cardInviteTitle: 'Open Invite',
