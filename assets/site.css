@@ -975,24 +975,43 @@ body.portal-has-view .site-footer {
     background: var(--bg);
 }
 
-/* Embedded sub-page mode (?embed=1) — parent /portal/ shell owns topbar, drawer & PWA banners */
+/* Embedded sub-page mode (?embed=1 or /portal/ iframe) — parent /portal/ shell owns topbar, drawer & PWA banners */
+html.portal-embedded body,
+html[data-portal-embedded="1"] body,
 body.portal-embedded {
     padding-top: 0;
     background: var(--bg);
 }
 
+html.portal-embedded .site-topbar,
+html.portal-embedded .site-drawer,
+html.portal-embedded .drawer-backdrop,
+html.portal-embedded .pwa-banners-host,
+html.portal-embedded [data-root-only="true"],
+html[data-portal-embedded="1"] .site-topbar,
+html[data-portal-embedded="1"] .site-drawer,
+html[data-portal-embedded="1"] .drawer-backdrop,
+html[data-portal-embedded="1"] .pwa-banners-host,
+html[data-portal-embedded="1"] [data-root-only="true"],
 body.portal-embedded .site-topbar,
 body.portal-embedded .site-drawer,
 body.portal-embedded .drawer-backdrop,
-body.portal-embedded .pwa-banners-host {
+body.portal-embedded .pwa-banners-host,
+body.portal-embedded [data-root-only="true"] {
     display: none !important;
+    visibility: hidden !important;
+    pointer-events: none !important;
 }
 
+html.portal-embedded .page-wrap,
+html[data-portal-embedded="1"] .page-wrap,
 body.portal-embedded .page-wrap {
     padding-top: 18px;
     padding-bottom: 28px;
 }
 
+html.portal-embedded .manual-shell,
+html[data-portal-embedded="1"] .manual-shell,
 body.portal-embedded .manual-shell {
     padding-top: 14px;
     padding-bottom: 36px;

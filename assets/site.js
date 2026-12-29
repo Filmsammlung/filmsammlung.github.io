@@ -96,17 +96,88 @@
         }
     };
 
-    const IS_EMBEDDED = (() => {
+    function isPortalPath(pathname) {
+        return /\/portal(\/|$)/i.test(String(pathname || ''));
+    }
+
+    function detectEmbeddedMode() {
+        try {
+            if (document.documentElement && (document.documentElement.classList.contains('portal-embedded') || document.documentElement.getAttribute('data-portal-embedded') === '1')) {
+                return true;
+            }
+        } catch (err) {
+            // Ignore DOM restrictions
+        }
         try {
             const params = new URLSearchParams(window.location.search);
-            return params.get('embed') === '1'
-                && window.parent
-                && window.parent !== window
-                && window.parent.location.origin === window.location.origin;
+            if (params.get('embed') === '1') {
+                return true;
+            }
         } catch (err) {
-            return false;
+            // Ignore URL parsing errors
         }
-    })();
+        let inFrame = false;
+        try {
+            inFrame = Boolean(window.parent && window.parent !== window);
+        } catch (err) {
+            inFrame = true;
+        }
+        if (!inFrame) return false;
+        try {
+            if (window.name === 'portal-view-frame') {
+                return true;
+            }
+        } catch (err) {
+            // Ignore restricted window.name access
+        }
+        try {
+            if (window.frameElement && (window.frameElement.id === 'portal-view-frame' || window.frameElement.name === 'portal-view-frame')) {
+                return true;
+            }
+        } catch (err) {
+            // Cross-origin frameElement access throws; continue to referrer check
+        }
+        try {
+            if (window.parent.location && window.parent.location.origin === window.location.origin && isPortalPath(window.parent.location.pathname)) {
+                return true;
+            }
+        } catch (err) {
+            // Cross-origin or sandboxed parent; continue to referrer check
+        }
+        try {
+            if (document.referrer) {
+                const refUrl = new URL(document.referrer);
+                if (refUrl.origin === window.location.origin && isPortalPath(refUrl.pathname)) {
+                    return true;
+                }
+            }
+        } catch (err) {
+            // Ignore invalid referrer
+        }
+        return false;
+    }
+
+    function applyEmbeddedState() {
+        if (document.documentElement) {
+            document.documentElement.classList.add('portal-embedded');
+            document.documentElement.setAttribute('data-portal-embedded', '1');
+        }
+        if (document.body) {
+            document.body.classList.add('portal-embedded');
+        }
+        try {
+            document.querySelectorAll('[data-root-only="true"]').forEach((el) => {
+                el.remove();
+            });
+        } catch (err) {
+            // Ignore DOM removal errors
+        }
+    }
+
+    let IS_EMBEDDED = detectEmbeddedMode();
+    if (IS_EMBEDDED) {
+        applyEmbeddedState();
+    }
 
     const PORTAL_ROUTES = {
         home: { navId: 'home', path: null, hash: '' },
@@ -482,7 +553,7 @@
         if (shellBuilt) return;
         const isPortalShell = document.body.getAttribute('data-portal-shell') === '1';
         if (IS_EMBEDDED) {
-            document.body.classList.add('portal-embedded');
+            applyEmbeddedState();
         }
         const activeId = document.body.getAttribute('data-page') || 'home';
         const header = document.createElement('header');
@@ -636,6 +707,13 @@
                 if (targetEl && typeof targetEl.scrollIntoView === 'function') {
                     targetEl.scrollIntoView({ behavior: 'smooth', block: 'start' });
                 }
+            } else if (event.data.type === 'fsite:embedded' && event.data.embedded) {
+                if (!IS_EMBEDDED) {
+                    IS_EMBEDDED = true;
+                    installEmbeddedLinkInterceptor();
+                }
+                applyEmbeddedState();
+                notifyParentTitle();
             } else if (event.data.type === 'fsite:navigate' && portalShellReady && event.data.route) {
                 navigatePortal(event.data.route, event.data.params || {});
             } else if (event.data.type === 'fsite:title' && portalShellReady && event.data.title) {
@@ -644,6 +722,7 @@
         });
 
         if (IS_EMBEDDED) {
+            applyEmbeddedState();
             installEmbeddedLinkInterceptor();
             applyPageTranslations();
             notifyParentTitle();
@@ -854,12 +933,14 @@
         portalViewFrame = document.getElementById('portal-view-frame');
         if (!portalHomeView || !portalViewHost || !portalViewFrame) return;
 
+        portalViewFrame.setAttribute('name', 'portal-view-frame');
         portalShellReady = true;
         portalBaseTitle = document.title;
 
         portalViewFrame.addEventListener('load', () => {
             try {
                 if (portalViewFrame.contentWindow) {
+                    portalViewFrame.contentWindow.postMessage({ type: 'fsite:embedded', embedded: true }, window.location.origin);
                     portalViewFrame.contentWindow.postMessage({ type: 'fsite:lang', lang: currentLang }, window.location.origin);
                 }
             } catch (err) {

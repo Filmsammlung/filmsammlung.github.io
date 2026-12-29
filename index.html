@@ -12,14 +12,73 @@
     <link rel="manifest" href="./portal/manifest.webmanifest">
     <link rel="apple-touch-icon" sizes="180x180" href="/assets/icons/apple-touch-icon.png">
     <link rel="icon" type="image/png" sizes="192x192" href="/assets/icons/icon-192.png">
-    <link rel="stylesheet" href="/assets/site.css?v=4">
-    <script src="/assets/site.js?v=5" defer></script>
+    <link rel="stylesheet" href="/assets/site.css?v=5">
+    <script src="/assets/site.js?v=6" defer></script>
     <style>
         /* Keep root landing page entry CTAs hidden when / is embedded inside /portal/ (#status, #kontakt) */
+        html.portal-embedded [data-root-only="true"],
+        html[data-portal-embedded="1"] [data-root-only="true"],
         body.portal-embedded [data-root-only="true"] {
             display: none !important;
+            visibility: hidden !important;
+            pointer-events: none !important;
         }
     </style>
+    <script>
+        (function () {
+            function isPortalPath(pathname) {
+                return /\/portal(\/|$)/i.test(String(pathname || ''));
+            }
+            var embedded = false;
+            try {
+                var params = new URLSearchParams(window.location.search);
+                if (params.get('embed') === '1') {
+                    embedded = true;
+                }
+            } catch (err) {}
+            if (!embedded) {
+                var inFrame = false;
+                try {
+                    inFrame = Boolean(window.parent && window.parent !== window);
+                } catch (err) {
+                    inFrame = true;
+                }
+                if (inFrame) {
+                    try {
+                        if (window.name === 'portal-view-frame') {
+                            embedded = true;
+                        }
+                    } catch (err) {}
+                    if (!embedded) {
+                        try {
+                            if (window.frameElement && (window.frameElement.id === 'portal-view-frame' || window.frameElement.name === 'portal-view-frame')) {
+                                embedded = true;
+                            }
+                        } catch (err) {}
+                    }
+                    if (!embedded) {
+                        try {
+                            if (window.parent.location && window.parent.location.origin === window.location.origin && isPortalPath(window.parent.location.pathname)) {
+                                embedded = true;
+                            }
+                        } catch (err) {}
+                    }
+                    if (!embedded && document.referrer) {
+                        try {
+                            var refUrl = new URL(document.referrer);
+                            if (refUrl.origin === window.location.origin && isPortalPath(refUrl.pathname)) {
+                                embedded = true;
+                            }
+                        } catch (err) {}
+                    }
+                }
+            }
+            if (embedded) {
+                document.documentElement.classList.add('portal-embedded');
+                document.documentElement.setAttribute('data-portal-embedded', '1');
+            }
+        })();
+    </script>
 </head>
 <body data-page="home">
     <main class="page-wrap">
@@ -331,7 +390,32 @@
             }
         }
 
+        function pruneRootOnlyIfEmbedded() {
+            const isRootEmbedded = document.documentElement.classList.contains('portal-embedded')
+                || document.documentElement.getAttribute('data-portal-embedded') === '1'
+                || (document.body && document.body.classList.contains('portal-embedded'));
+            if (!isRootEmbedded) return;
+            document.documentElement.classList.add('portal-embedded');
+            document.documentElement.setAttribute('data-portal-embedded', '1');
+            if (document.body) {
+                document.body.classList.add('portal-embedded');
+            }
+            document.querySelectorAll('[data-root-only="true"]').forEach((el) => {
+                el.remove();
+            });
+        }
+
+        window.addEventListener('message', (event) => {
+            if (event.origin !== window.location.origin || !event.data || typeof event.data !== 'object') return;
+            if (event.data.type === 'fsite:embedded' && event.data.embedded) {
+                document.documentElement.classList.add('portal-embedded');
+                document.documentElement.setAttribute('data-portal-embedded', '1');
+                pruneRootOnlyIfEmbedded();
+            }
+        });
+
         document.addEventListener('DOMContentLoaded', () => {
+            pruneRootOnlyIfEmbedded();
             updateMailtoLink();
             refreshStatus();
 

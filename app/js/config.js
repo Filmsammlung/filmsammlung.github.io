@@ -1346,7 +1346,8 @@ const DEFAULT_SETTINGS = {
     showTrailersInDetails: true,
     barcodeScannerEnabled: true,
     barcodeConsecutiveScan: false,
-    onboardingTutorialDone: false
+    onboardingTutorialDone: false,
+    apkUpdateAutoCheck: false
 };
 
 let settings = { ...DEFAULT_SETTINGS };
@@ -1396,6 +1397,9 @@ function saveSetting(key, value) {
             break;
         case 'barcodeConsecutiveScan':
             if (typeof syncConsecutiveScanSettingUI === 'function') syncConsecutiveScanSettingUI(!!value);
+            break;
+        case 'apkUpdateAutoCheck':
+            if (typeof renderApkUpdaterUI === 'function') renderApkUpdaterUI();
             break;
     }
 
@@ -1466,7 +1470,11 @@ function loadSettingsToUI() {
             barcodeConsecCheck.disabled = settings.barcodeScannerEnabled === false;
         }
 
+        const apkUpdateAutoCheck = document.getElementById('apk-update-auto-check');
+        if (apkUpdateAutoCheck) apkUpdateAutoCheck.checked = settings.apkUpdateAutoCheck === true;
+
         if (typeof applyBarcodeScannerSettingUI === 'function') applyBarcodeScannerSettingUI();
+        if (typeof renderApkUpdaterUI === 'function') renderApkUpdaterUI();
 
         updateTranslationCacheStatus();
     } catch (e) {

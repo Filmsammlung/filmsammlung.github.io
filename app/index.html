@@ -112,6 +112,23 @@
     </header>
 
     <main class="container">
+        <!-- Android APK Update Banner (hidden on Web/PWA, Apple PWA, Windows & Linux desktop) -->
+        <section id="apk-update-banner" class="card apk-update-banner" role="status" aria-live="polite" hidden style="display:none;">
+            <div class="apk-update-banner-row">
+                <div class="apk-update-banner-copy">
+                    <strong data-i18n="apk_update_banner_title">Android App-Update</strong>
+                    <span id="apk-update-banner-text"></span>
+                </div>
+                <div class="apk-update-banner-actions">
+                    <button type="button" id="apk-update-banner-action" class="btn btn-primary btn-small" style="display:none;"></button>
+                    <button type="button" id="apk-update-banner-dismiss" class="btn btn-outline btn-small" data-i18n="apk_update_btn_dismiss">Später</button>
+                </div>
+            </div>
+            <div id="apk-update-banner-progress" class="apk-update-progress" style="display:none;">
+                <div id="apk-update-banner-progress-fill" class="apk-update-progress-fill"></div>
+            </div>
+        </section>
+
         <!-- Add Movies Section -->
         <section class="card add-section">
             <h2 data-i18n="add_section_title">Filme hinzufügen</h2>
@@ -532,6 +549,29 @@
                 <h3 style="margin-top:20px;" data-i18n="settings_tutorial_title">Interaktives Tutorial</h3>
                 <p class="hint" data-i18n="settings_tutorial_desc">Zeigt die wichtigsten Funktionen Schritt für Schritt direkt an den echten Schaltflächen.</p>
                 <button type="button" id="btn-restart-tutorial" onclick="restartSpotlightTutorial()" class="btn btn-small btn-outline" style="margin-top:6px;" data-i18n="btn_restart_tutorial">🎯 Tutorial neu starten</button>
+
+                <!-- Android-only Sideload APK Updates -->
+                <div id="apk-update-settings-block" class="apk-update-settings-block" hidden style="display:none;">
+                    <h3 style="margin-top:20px;" data-i18n="settings_apk_update_title">Android App-Updates (APK)</h3>
+                    <p class="hint" id="apk-update-current-version"></p>
+                    <div class="setting-item checkbox-setting" style="margin-top:8px;">
+                        <label>
+                            <input type="checkbox" id="apk-update-auto-check" onchange="saveSetting('apkUpdateAutoCheck', this.checked)">
+                            <span data-i18n="settings_apk_update_auto_check">Automatisch nach APK-Updates suchen (Opt-in, max. 1× täglich)</span>
+                        </label>
+                    </div>
+                    <p class="hint apk-update-status-line" id="apk-update-settings-status" data-i18n="apk_update_status_idle">Manuelle Prüfung oder Opt-in-Prüfung beim Start (offline-freundlich).</p>
+                    <div id="apk-update-settings-progress" class="apk-update-progress" style="display:none;">
+                        <div id="apk-update-settings-progress-fill" class="apk-update-progress-fill"></div>
+                    </div>
+                    <div class="apk-update-settings-actions">
+                        <button type="button" id="btn-check-apk-update" onclick="checkForApkUpdates(true)" class="btn btn-small btn-outline" data-i18n="apk_update_btn_check">Nach Updates suchen</button>
+                        <button type="button" id="btn-download-apk-update" onclick="downloadApkUpdate()" class="btn btn-small btn-primary" style="display:none;" data-i18n="apk_update_btn_download">Herunterladen &amp; prüfen</button>
+                        <button type="button" id="btn-install-apk-update" onclick="installApkUpdate()" class="btn btn-small btn-primary" style="display:none;" data-i18n="apk_update_btn_install">Update installieren</button>
+                        <button type="button" id="btn-clear-apk-update" onclick="clearCachedApkUpdate()" class="btn btn-small btn-outline" style="display:none;" data-i18n="apk_update_btn_clear">Cache löschen</button>
+                    </div>
+                    <p class="hint" style="margin-top:8px;" data-i18n="apk_update_signing_note">Sicherheitshinweis: Es werden nur HTTPS-Downloads mit gültiger SHA-256-Prüfsumme und identischer Signatur (gleicher Keystore) akzeptiert, damit lokale Daten erhalten bleiben.</p>
+                </div>
             </div>
         </section>
         
@@ -1277,6 +1317,7 @@
     <script src="./js/invite.js"></script>
     <script src="./js/sync.js"></script>
     <script src="./js/barcode-scan.js"></script>
+    <script src="./js/apk-updater.js"></script>
     <script src="./js/app.js"></script>
 </body>
 </html>

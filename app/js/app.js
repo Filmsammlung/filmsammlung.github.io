@@ -35,6 +35,7 @@ document.addEventListener('DOMContentLoaded', () => {
     if (manualForm) manualForm.addEventListener('submit', handleManualEntrySubmit);
     if (typeof initAppDrawer === 'function') initAppDrawer();
     if (typeof initSync === 'function') initSync();
+    if (typeof initApkUpdater === 'function') initApkUpdater();
     if (typeof consumeAndroidPendingTriggerResults === 'function') consumeAndroidPendingTriggerResults();
 });
 
