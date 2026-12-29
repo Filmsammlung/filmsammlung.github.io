@@ -1839,6 +1839,10 @@ function initModalOverlays() {
         overlay.__modalInitialized = true;
 
         overlay.showModal = function() {
+            const activeEl = document.activeElement;
+            if (activeEl && activeEl !== document.body && activeEl !== document.documentElement && !overlay.contains(activeEl)) {
+                overlay.__previousFocus = activeEl;
+            }
             overlay.classList.add('open');
             overlay.setAttribute('aria-hidden', 'false');
             overlay.scrollTop = 0;
@@ -1850,7 +1854,7 @@ function initModalOverlays() {
             }
         };
 
-        overlay.close = function() {
+        overlay.close = function(options) {
             if (overlay.id === 'movie-description-dialog' && typeof stopMovieTrailerPlayback === 'function') {
                 stopMovieTrailerPlayback();
             }
@@ -1862,11 +1866,25 @@ function initModalOverlays() {
             if (!document.querySelector('.modal-overlay.open')) {
                 document.body.style.overflow = '';
             }
+            const shouldRestoreFocus = !(options && options.restoreFocus === false);
+            const prev = overlay.__previousFocus;
+            overlay.__previousFocus = null;
+            if (shouldRestoreFocus && prev && prev.isConnected && typeof prev.focus === 'function') {
+                try {
+                    prev.focus({ preventScroll: true });
+                } catch (e) {
+                    try { prev.focus(); } catch (_) {}
+                }
+            }
         };
 
         overlay.addEventListener('click', (e) => {
             if (e.target === overlay) {
-                overlay.close();
+                if (typeof overlay.__onCancel === 'function') {
+                    overlay.__onCancel('backdrop');
+                } else {
+                    overlay.close();
+                }
             }
         });
     });
@@ -1879,7 +1897,11 @@ document.addEventListener('keydown', (e) => {
     if (e.key === 'Escape') {
         const openModals = document.querySelectorAll('.modal-overlay.open');
         const topModal = openModals[openModals.length - 1];
-        if (topModal && typeof topModal.close === 'function') {
+        if (!topModal) return;
+        if (typeof topModal.__onCancel === 'function') {
+            e.preventDefault();
+            topModal.__onCancel('escape');
+        } else if (typeof topModal.close === 'function') {
             topModal.close();
         }
     }

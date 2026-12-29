@@ -1044,6 +1044,28 @@
         </div>
     </div>
 
+    <!-- Group Conflict / Merge Dialog (3 explicit choices) -->
+    <div id="group-conflict-dialog" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true" aria-labelledby="group-conflict-title" aria-describedby="group-conflict-desc" tabindex="-1">
+        <div class="modal-card group-conflict-card">
+            <div class="dialog-body">
+                <div class="group-conflict-handle" aria-hidden="true"></div>
+                <div class="group-conflict-header">
+                    <h2 id="group-conflict-title" data-i18n="grp_conflict_title">Gruppe mit lokalen Filmen abgleichen</h2>
+                    <button type="button" id="btn-group-conflict-close" class="group-conflict-close-btn" aria-label="Schliessen" data-i18n-aria-label="btn_close">✕</button>
+                </div>
+                <p id="group-conflict-desc" class="group-conflict-desc"></p>
+                <div id="group-conflict-stats" class="group-conflict-stats"></div>
+                <div id="group-conflict-guard" class="group-conflict-guard" style="display:none;"></div>
+                <div class="group-conflict-actions">
+                    <button type="button" id="btn-group-conflict-keep" class="btn group-conflict-btn group-conflict-btn-keep"></button>
+                    <button type="button" id="btn-group-conflict-replace" class="btn group-conflict-btn group-conflict-btn-replace"></button>
+                    <button type="button" id="btn-group-conflict-merge" class="btn group-conflict-btn group-conflict-btn-merge"></button>
+                </div>
+                <p id="group-conflict-footnote" class="hint group-conflict-footnote"></p>
+            </div>
+        </div>
+    </div>
+
     <!-- Random Movie Dialog -->
     <div id="random-movie-dialog" class="modal-overlay" role="dialog" aria-modal="true" aria-hidden="true" tabindex="-1">
         <div class="modal-card">
