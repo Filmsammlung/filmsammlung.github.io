@@ -961,12 +961,18 @@ function buildPrintSheetHtml(list, columns, groupBy, includePosters, scope, incl
     `;
 }
 
+let previousPrintDocumentTitle = null;
+
 function cleanupCustomPrint() {
     document.body.classList.remove('custom-print-active');
     const sheet = document.getElementById('print-sheet');
     if (sheet) {
         sheet.innerHTML = '';
         sheet.setAttribute('aria-hidden', 'true');
+    }
+    if (previousPrintDocumentTitle !== null) {
+        document.title = previousPrintDocumentTitle;
+        previousPrintDocumentTitle = null;
     }
 }
 
@@ -995,6 +1001,10 @@ function printMovies(scope, sortValue, columnKeys, groupBy, includePosters, incl
     document.body.classList.add('custom-print-active');
 
     const jobTitle = `Filmsammlung_${new Date().toISOString().slice(0, 10)}`;
+    if (previousPrintDocumentTitle === null) {
+        previousPrintDocumentTitle = document.title;
+    }
+    document.title = jobTitle;
     const launch = () => {
         try {
             if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.printPage === 'function') {
@@ -1012,9 +1022,9 @@ function printMovies(scope, sortValue, columnKeys, groupBy, includePosters, incl
     };
 
     if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => setTimeout(launch, 60));
+        requestAnimationFrame(() => setTimeout(launch, 80));
     } else {
-        setTimeout(launch, 60);
+        setTimeout(launch, 80);
     }
     return list.length;
 }
@@ -1127,6 +1137,10 @@ function printMissingOnly() {
     document.body.classList.add('custom-print-active');
 
     const jobTitle = `Filmsammlung_Missing_${new Date().toISOString().slice(0, 10)}`;
+    if (previousPrintDocumentTitle === null) {
+        previousPrintDocumentTitle = document.title;
+    }
+    document.title = jobTitle;
     const launch = () => {
         try {
             if (window.AndroidPrintBridge && typeof window.AndroidPrintBridge.printPage === 'function') {
@@ -1144,9 +1158,9 @@ function printMissingOnly() {
     };
 
     if (typeof requestAnimationFrame === 'function') {
-        requestAnimationFrame(() => setTimeout(launch, 60));
+        requestAnimationFrame(() => setTimeout(launch, 80));
     } else {
-        setTimeout(launch, 60);
+        setTimeout(launch, 80);
     }
     showToast(tr('missing_export_print_toast', 'Druck- / PDF-Ansicht für {count} fehlende Einträge wird geöffnet…', { count: data.rows.length }));
     return data.rows.length;

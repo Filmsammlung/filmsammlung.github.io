@@ -2183,6 +2183,67 @@ function editRandomMovie() {
 // ===================================================================
 
 let currentDescriptionState = {};
+let trailerMessageListenerBound = false;
+
+const YOUTUBE_EMBED_ORIGINS = new Set([
+    'https://www.youtube-nocookie.com',
+    'https://www.youtube.com'
+]);
+
+function buildMovieTrailerEmbedUrl(trailerKey) {
+    const base = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(trailerKey)}?autoplay=1&rel=0&playsinline=1&enablejsapi=1`;
+    if (typeof window !== 'undefined' && window.location && (window.location.protocol === 'https:' || window.location.protocol === 'http:')) {
+        return `${base}&origin=${encodeURIComponent(window.location.origin)}`;
+    }
+    return base;
+}
+
+function handleYouTubeTrailerMessage(event) {
+    if (!event || !YOUTUBE_EMBED_ORIGINS.has(event.origin)) return;
+    if (!currentDescriptionState || !currentDescriptionState.trailerPlaying) return;
+    let payload = event.data;
+    if (typeof payload === 'string') {
+        try {
+            payload = JSON.parse(payload);
+        } catch (e) {
+            return;
+        }
+    }
+    if (!payload || typeof payload !== 'object') return;
+    let errorCode = null;
+    if (payload.event === 'onError' && payload.info !== undefined && payload.info !== null) {
+        errorCode = Number(payload.info);
+    } else if (payload.event === 'infoDelivery' && payload.info && typeof payload.info.errorCode === 'number') {
+        errorCode = payload.info.errorCode;
+    }
+    if (errorCode !== null && Number.isFinite(errorCode)) {
+        handleMovieTrailerEmbedError(errorCode);
+    }
+}
+
+function ensureYouTubeTrailerMessageListener() {
+    if (trailerMessageListenerBound || typeof window === 'undefined' || typeof window.addEventListener !== 'function') return;
+    window.addEventListener('message', handleYouTubeTrailerMessage);
+    trailerMessageListenerBound = true;
+}
+
+function handleMovieTrailerIframeLoad(iframe) {
+    ensureYouTubeTrailerMessageListener();
+    try {
+        if (iframe && iframe.contentWindow && typeof iframe.contentWindow.postMessage === 'function') {
+            iframe.contentWindow.postMessage(JSON.stringify({ event: 'listening', id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
+            iframe.contentWindow.postMessage(JSON.stringify({ event: 'command', func: 'addEventListener', args: ['onError'], id: 1, channel: 'widget' }), 'https://www.youtube-nocookie.com');
+        }
+    } catch (e) {}
+}
+
+function handleMovieTrailerEmbedError(code) {
+    if (!currentDescriptionMovie || !currentDescriptionState) return;
+    const numericCode = Number(code);
+    currentDescriptionState.trailerPlaying = false;
+    currentDescriptionState.trailerEmbedError = Number.isFinite(numericCode) && numericCode > 0 ? numericCode : 153;
+    renderMovieDescriptionDialog(currentDescriptionMovie, currentDescriptionState);
+}
 
 function buildMovieTrailerSectionHtml(state) {
     if (typeof settings !== 'undefined' && settings && settings.showTrailersInDetails === false) {
@@ -2213,19 +2274,40 @@ function buildMovieTrailerSectionHtml(state) {
         const ytUrl = `https://www.youtube.com/watch?v=${encodeURIComponent(state.trailerKey)}`;
         const playLabel = typeof t === 'function' ? t('movie_trailer_play_btn', '▶ Trailer abspielen') : '▶ Trailer abspielen';
         const openYtLabel = typeof t === 'function' ? t('movie_trailer_open_yt', 'Auf YouTube öffnen ↗') : 'Auf YouTube öffnen ↗';
+        const retryLabel = typeof t === 'function' ? t('movie_trailer_retry_btn', 'Erneut versuchen') : 'Erneut versuchen';
         const titleLine = state.trailerName
             ? `<div class="movie-trailer-title">${escapeHtml(state.trailerName)}</div>`
             : '';
 
-        if (state.trailerPlaying) {
-            const embedUrl = `https://www.youtube-nocookie.com/embed/${encodeURIComponent(state.trailerKey)}?autoplay=1&rel=0&playsinline=1`;
+        if (state.trailerEmbedError) {
+            const errCode = Number(state.trailerEmbedError);
+            const errText = errCode === 153
+                ? (typeof t === 'function'
+                    ? t('movie_trailer_embed_error_153', 'YouTube blockiert die Einbettung in dieser Ansicht (Fehler 153: Player-Konfiguration). Öffne den Trailer direkt auf YouTube im Browser.')
+                    : 'YouTube blockiert die Einbettung in dieser Ansicht (Fehler 153: Player-Konfiguration). Öffne den Trailer direkt auf YouTube im Browser.')
+                : (typeof t === 'function'
+                    ? t('movie_trailer_embed_error', 'Der eingebettete Trailer konnte hier nicht abgespielt werden (Fehler {code}). Bitte öffne ihn direkt auf YouTube.', { code: errCode })
+                    : `Der eingebettete Trailer konnte hier nicht abgespielt werden (Fehler ${errCode}). Bitte öffne ihn direkt auf YouTube.`);
+            bodyHtml = `
+                ${titleLine}
+                <div class="movie-trailer-error-card" id="movie-trailer-player-wrap" role="alert">
+                    <p class="movie-trailer-error-text">${escapeHtml(errText)}</p>
+                    <div class="movie-trailer-actions">
+                        <a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener" class="btn btn-small btn-primary">${escapeHtml(openYtLabel)}</a>
+                        <button type="button" id="movie-trailer-retry-btn" class="btn btn-small btn-outline" onclick="playCurrentMovieTrailer()">${escapeHtml(retryLabel)}</button>
+                    </div>
+                </div>
+            `;
+        } else if (state.trailerPlaying) {
+            ensureYouTubeTrailerMessageListener();
+            const embedUrl = buildMovieTrailerEmbedUrl(state.trailerKey);
             const fallbackHint = typeof t === 'function'
                 ? t('movie_trailer_fallback_hint', 'Falls die Einbettung eingeschränkt ist, öffne den Trailer direkt auf YouTube.')
                 : 'Falls die Einbettung eingeschränkt ist, öffne den Trailer direkt auf YouTube.';
             bodyHtml = `
                 ${titleLine}
                 <div class="movie-trailer-embed-wrap" id="movie-trailer-player-wrap">
-                    <iframe class="movie-trailer-iframe" src="${escapeHtml(embedUrl)}" title="${escapeHtml(state.trailerName || heading)}" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; encrypted-media; picture-in-picture; autoplay" allowfullscreen playsinline></iframe>
+                    <iframe class="movie-trailer-iframe" src="${escapeHtml(embedUrl)}" title="${escapeHtml(state.trailerName || heading)}" referrerpolicy="strict-origin-when-cross-origin" allow="fullscreen; encrypted-media; picture-in-picture; autoplay" allowfullscreen playsinline onload="handleMovieTrailerIframeLoad(this)" onerror="handleMovieTrailerEmbedError(153)"></iframe>
                 </div>
                 <div class="movie-trailer-actions">
                     <a href="${escapeHtml(ytUrl)}" target="_blank" rel="noopener" class="btn btn-small btn-outline">${escapeHtml(openYtLabel)}</a>
@@ -2438,6 +2520,7 @@ function openEditForRelinkFromDescription() {
 
 function playCurrentMovieTrailer() {
     if (!currentDescriptionMovie || !currentDescriptionState || !currentDescriptionState.trailerKey) return;
+    currentDescriptionState.trailerEmbedError = null;
     currentDescriptionState.trailerPlaying = true;
     renderMovieDescriptionDialog(currentDescriptionMovie, currentDescriptionState);
 }
@@ -2445,6 +2528,7 @@ function playCurrentMovieTrailer() {
 function stopMovieTrailerPlayback() {
     if (currentDescriptionState) {
         currentDescriptionState.trailerPlaying = false;
+        currentDescriptionState.trailerEmbedError = null;
     }
     const wrap = document.getElementById('movie-trailer-player-wrap');
     if (wrap && wrap.querySelector && wrap.querySelector('iframe')) {
@@ -2512,7 +2596,8 @@ async function openMovieDescriptionDialog(index, options = {}) {
         trailerName: cachedTrailer ? String(cachedTrailer.name || '') : '',
         trailerLangUsed: lang,
         trailerFallbackFromLang: null,
-        trailerPlaying: false
+        trailerPlaying: false,
+        trailerEmbedError: null
     };
 
     const dialog = document.getElementById('movie-description-dialog');

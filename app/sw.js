@@ -1,7 +1,7 @@
 // Service Worker for /app/ PWA (scope: /app/)
 // Never caches sw.js itself. Keeps image cache separate from versioned app-shell cache.
 const IMAGE_CACHE = 'filmsammlung-images-v2';
-const APP_CACHE = 'filmsammlung-app-v28';
+const APP_CACHE = 'filmsammlung-app-v29';
 const IMAGE_MAX_ENTRIES = 600;
 const APP_SHELL = [
     './',

@@ -799,6 +799,9 @@ const I18N_DICT = {
         movie_trailer_hidden_toast: 'Trailer ausgeblendet (in Einstellungen wieder aktivierbar).',
         movie_trailer_fallback_en: 'Hinweis: Kein deutscher Trailer auf TMDB – englischer Trailer wird verwendet.',
         movie_trailer_fallback_de: 'Hinweis: Kein englischer Trailer auf TMDB – deutscher Trailer wird verwendet.',
+        movie_trailer_embed_error: 'Der eingebettete Trailer konnte hier nicht abgespielt werden (Fehler {code}). Bitte öffne ihn direkt auf YouTube.',
+        movie_trailer_embed_error_153: 'YouTube blockiert die Einbettung in dieser Ansicht (Fehler 153: Player-Konfiguration). Öffne den Trailer direkt auf YouTube im Browser.',
+        movie_trailer_retry_btn: 'Erneut versuchen',
 
         trigger_bg_stop_btn: '⏹ Stoppen',
         trigger_bg_running_android: '🔍 Trigger-Check läuft im Hintergrund ({done}/{total})…',
@@ -1606,6 +1609,9 @@ const I18N_DICT = {
         movie_trailer_hidden_toast: 'Trailer removed (re-enable anytime in Settings).',
         movie_trailer_fallback_en: 'Note: No German trailer on TMDB – using the English trailer.',
         movie_trailer_fallback_de: 'Note: No English trailer on TMDB – using the German trailer.',
+        movie_trailer_embed_error: 'The embedded trailer could not be played here (error {code}). Please open it directly on YouTube.',
+        movie_trailer_embed_error_153: 'YouTube blocked embedded playback in this view (Error 153: player configuration). Open the trailer directly on YouTube in your browser.',
+        movie_trailer_retry_btn: 'Try again',
 
         trigger_bg_stop_btn: '⏹ Stop',
         trigger_bg_running_android: '🔍 Checking triggers in background ({done}/{total})…',

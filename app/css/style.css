@@ -1740,12 +1740,28 @@ tr.row-selected {
 
     :root,
     html,
-    body {
+    body,
+    :root[data-theme="dark"],
+    :root[data-theme="light"],
+    html.dark-mode,
+    html.light-mode {
         background: #ffffff !important;
         color: #111827 !important;
         color-scheme: light !important;
+        --bg: #ffffff;
+        --surface: #ffffff;
+        --text: #111827;
+        --text-muted: #475569;
+        --border: #cbd5e1;
+        --primary: #b91c1c;
+        --primary-hover: #991b1b;
+        --fsk-0-bg: #ffffff;
+        --fsk-0-text: #111827;
         font-size: 9.5pt;
         line-height: 1.35;
+        overflow: visible !important;
+        height: auto !important;
+        min-height: 0 !important;
     }
 
     .app-header {
@@ -1777,8 +1793,15 @@ tr.row-selected {
     .spotlight-tutorial-overlay,
     .spotlight-tutorial-card,
     nav,
+    dialog,
+    dialog::backdrop,
     .modal-overlay,
     #toast,
+    .toast,
+    #toast-container,
+    #app-menu-btn,
+    #app-drawer,
+    #app-drawer-backdrop,
     .btn,
     .trigger-open-btn,
     #movie-list-toggle-icon,
@@ -1787,6 +1810,10 @@ tr.row-selected {
     #movie-table th:last-child,
     #movie-table td.action-btns {
         display: none !important;
+    }
+
+    dialog::backdrop {
+        background: transparent !important;
     }
 
     .container {
@@ -1923,7 +1950,14 @@ tr.row-selected {
     body.custom-print-active .app-footer,
     body.custom-print-active .pwa-banners-host,
     body.custom-print-active .spotlight-tutorial-overlay,
-    body.custom-print-active .spotlight-tutorial-card {
+    body.custom-print-active .spotlight-tutorial-card,
+    body.custom-print-active #app-menu-btn,
+    body.custom-print-active #app-drawer,
+    body.custom-print-active #app-drawer-backdrop,
+    body.custom-print-active #missing-parts-card,
+    body.custom-print-active .trigger-check-banner,
+    body.custom-print-active dialog,
+    body.custom-print-active .modal-overlay {
         display: none !important;
     }
 
@@ -1932,7 +1966,21 @@ tr.row-selected {
         width: 100%;
         max-width: 100% !important;
         overflow: visible !important;
+        background: #ffffff !important;
         color: #111827 !important;
+    }
+
+    .print-tmdb-link {
+        color: #1d4ed8 !important;
+        text-decoration: underline !important;
+    }
+
+    .entry-badge {
+        background: #f1f5f9 !important;
+        color: #111827 !important;
+        border: 1px solid #94a3b8 !important;
+        -webkit-print-color-adjust: exact;
+        print-color-adjust: exact;
     }
 
     .print-sheet-header {
@@ -2398,6 +2446,23 @@ tr.row-selected {
     font-size: 0.78rem;
     color: var(--text-muted);
     margin: 0;
+}
+
+.movie-trailer-error-card {
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+    padding: 14px;
+    border-radius: 8px;
+    border: 1px solid var(--border);
+    background: var(--bg);
+}
+
+.movie-trailer-error-text {
+    margin: 0;
+    font-size: 0.88rem;
+    line-height: 1.45;
+    color: var(--text);
 }
 
 /* ===== Hintergrund Trigger-Check Banner ===== */
