@@ -54,6 +54,10 @@ function getApkUpdateErrorMessage(errorCode, detail) {
             return tr('apk_update_err_too_large', 'APK-Datei überschreitet das Sicherheitslimit.');
         case 'no_installer':
             return tr('apk_update_err_no_installer', 'Auf diesem Gerät wurde kein APK-Installer gefunden.');
+        case 'rate_limited':
+            return tr('apk_update_err_rate_limit', 'GitHub-Ratenlimit erreicht. Bitte später erneut versuchen.');
+        case 'offline':
+            return tr('apk_update_err_offline', 'Keine Internetverbindung. Bitte später erneut versuchen.');
         default: {
             const base = tr('apk_update_err_network', 'Update-Prüfung oder Download fehlgeschlagen. Bitte später erneut versuchen.');
             return detail ? `${base} (${detail})` : base;
@@ -169,6 +173,9 @@ function renderApkUpdaterUI() {
         installBtn.textContent = status === 'permission_required'
             ? tr('apk_update_btn_grant_permission', 'Berechtigung öffnen')
             : tr('apk_update_btn_install', 'Update installieren');
+        installBtn.onclick = status === 'permission_required'
+            ? () => openApkUnknownSourcesSettings()
+            : () => installApkUpdate();
     }
 
     const clearBtn = document.getElementById('btn-clear-apk-update');
@@ -254,7 +261,11 @@ function onAndroidApkUpdateState(rawJson) {
     try {
         const parsed = typeof rawJson === 'string' ? JSON.parse(rawJson) : rawJson;
         if (parsed && typeof parsed === 'object') {
-            apkUpdaterState = { ...apkUpdaterState, ...parsed };
+            apkUpdaterState = {
+                ...apkUpdaterState,
+                ...parsed,
+                candidate: parsed.candidate && typeof parsed.candidate === 'object' ? parsed.candidate : null
+            };
             if (parsed.status === 'available' || parsed.status === 'ready_to_install' || parsed.status === 'permission_required') {
                 apkUpdaterBannerDismissedKey = '';
             }

@@ -847,6 +847,8 @@ const I18N_DICT = {
         apk_update_err_archive: 'Heruntergeladene APK-Datei ist ungültig oder beschädigt.',
         apk_update_err_too_large: 'APK-Datei überschreitet das Sicherheitslimit.',
         apk_update_err_no_installer: 'Auf diesem Gerät wurde kein APK-Installer gefunden.',
+        apk_update_err_rate_limit: 'GitHub-Ratenlimit erreicht. Bitte später erneut versuchen.',
+        apk_update_err_offline: 'Keine Internetverbindung. Bitte später erneut versuchen.',
         apk_update_err_network: 'Update-Prüfung oder Download fehlgeschlagen. Bitte später erneut versuchen.'
     },
     'en': {
@@ -1689,6 +1691,8 @@ const I18N_DICT = {
         apk_update_err_archive: 'Downloaded APK file is invalid or corrupted.',
         apk_update_err_too_large: 'APK file exceeds the safety size limit.',
         apk_update_err_no_installer: 'No APK installer activity is available on this device.',
+        apk_update_err_rate_limit: 'GitHub rate limit reached. Please try again later.',
+        apk_update_err_offline: 'No internet connection. Please try again later.',
         apk_update_err_network: 'Update check or download failed. Please try again later.'
     }
 };
